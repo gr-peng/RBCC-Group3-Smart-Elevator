@@ -46,14 +46,14 @@ def guidance(req:Solve):
 async def new_run(req:Scenario):
     if req.lift_type and req.scenario_id and req.lift_type not in FITS[req.scenario_id-1]:
         raise HTTPException(422,"Choose a supported scenario and lift pair from /api/catalog")
-    if req.showcase:
+    if req.showcase or req.mission:
         # Use an identical route on every replay. The model is used for vision.
         from scenarios import scenario
         try:
             scene = scenario(req)
         except ValueError as error:
             raise HTTPException(422, str(error)) from None
-        return {**scene, "story": "Pick up a traveler at F7 and a stroller at F4.",
+        return {**scene, "story": scene["title"] if req.mission else "Pick up a traveler at F7 and a stroller at F4.",
                 "control_config": dict(event="control_config", input_mode="sim", compliance_rate=req.compliance_rate)}
     return await make_scenario(req)
 

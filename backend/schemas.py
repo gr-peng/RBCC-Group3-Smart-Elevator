@@ -62,7 +62,12 @@ class Solve(Strict):
         return self
 
 
+Mission = Literal["vienna_door_hog", "s1_no_intervention", "skip_full_onboard",
+                  "truly_full_wait_next", "skip_empty_lobby", "jev_adaptive_75"]
+
+
 class Scenario(Strict):
+    mission: Mission | None = None
     showcase: bool = False
     scenario_id: Case | None = None
     seed: int | None = None
@@ -73,6 +78,7 @@ class Scenario(Strict):
 
 
 class Hall(Strict):
+    mission: Mission | None = None
     showcase: bool = False
     pickup_extra_cm: Buffer = 0
     event: Literal["hall_request"]

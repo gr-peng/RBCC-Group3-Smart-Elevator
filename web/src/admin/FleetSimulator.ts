@@ -10,6 +10,8 @@ import {
   ARCHETYPE_SPECS,
   personaToArchetype,
   personaToHallRequest,
+  type BypassEventBanner,
+  type ExternalLobbyState,
   type PlayerPersona,
   type RiderEntity,
   type ScenarioConfig,
@@ -51,6 +53,11 @@ interface SimBotInstance {
   riders: RiderEntity[];
   activeHint: string | null;
   tickPhase: number;
+  completedStopFloors: number[];
+  skippedStops: number;
+  timeSavedSec: number;
+  externalLobbyState: ExternalLobbyState;
+  activeBypassEvent: BypassEventBanner | null;
 }
 
 const DEMO_FLEET_PRESETS: {
@@ -63,7 +70,7 @@ const DEMO_FLEET_PRESETS: {
   guidance: boolean;
 }[] = [
   {
-    name: 'Judge-VR-01 (iPhone)',
+    name: 'S1-VR-01 (iPhone)',
     mode: 'mobile-vr-stereo',
     scenarioId: 'vienna_door_hog',
     liftType: 'standard',
@@ -72,30 +79,30 @@ const DEMO_FLEET_PRESETS: {
     guidance: true,
   },
   {
-    name: 'Booth-iPad-02',
+    name: 'S2.1-FullSkip-02',
+    mode: 'desktop-3d',
+    scenarioId: 'skip_full_onboard',
+    liftType: 'standard',
+    persona: 'commuter',
+    startFloor: 10,
+    guidance: true,
+  },
+  {
+    name: 'S2.2-ExtCam-03',
     mode: 'mobile-touch',
-    scenarioId: 'two_way_exchange',
-    liftType: 'large',
-    persona: 'stroller',
-    startFloor: 11,
+    scenarioId: 'skip_empty_lobby',
+    liftType: 'standard',
+    persona: 'commuter',
+    startFloor: 10,
     guidance: true,
   },
   {
-    name: 'Clinic-Test-03',
+    name: 'S3-JEV75-04',
     mode: 'desktop-3d',
-    scenarioId: 'trapped_exit',
-    liftType: 'compact',
-    persona: 'elderly',
-    startFloor: 9,
-    guidance: true,
-  },
-  {
-    name: 'Airport-Demo-04',
-    mode: 'desktop-3d',
-    scenarioId: 'bulky_luggage_cart',
-    liftType: 'huge',
-    persona: 'luggage',
-    startFloor: 12,
+    scenarioId: 'jev_adaptive_75',
+    liftType: 'standard',
+    persona: 'commuter',
+    startFloor: 10,
     guidance: true,
   },
 ];
@@ -123,6 +130,13 @@ export class FleetSimulator {
     );
     const spec = getLiftSpec(scenario.lift_type);
     const doorCX = Math.round((spec.door_x_min_cm + spec.door_x_max_cm) / 2);
+    const inCabin = Boolean(scenario.starts_in_cabin);
+    const spawnX = inCabin
+      ? scenario.player_spawn_cm?.[0] ?? Math.round(spec.width_cm * 0.5)
+      : doorCX;
+    const spawnY = inCabin
+      ? scenario.player_spawn_cm?.[1] ?? Math.round(spec.depth_cm * 0.78)
+      : -82;
 
     return {
       deviceId: `SIM-${String(this.botCounter).padStart(2, '0')}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`,
@@ -130,28 +144,33 @@ export class FleetSimulator {
       mode: preset?.mode ?? 'sim-bot',
       connectedAt: Date.now(),
       paused: false,
-      cameraMode: 'first_person',
+      cameraMode: scenario.default_camera_mode ?? 'first_person',
       scenario,
       liftType: scenario.lift_type,
-      phase: 'pre_arrival',
+      phase: inCabin ? 'riding' : 'pre_arrival',
       currentFloor: scenario.start_floor,
-      visualFloor: scenario.start_floor + 1.1,
+      visualFloor: inCabin ? scenario.start_floor : scenario.start_floor + 1.1,
       doorOpenProgress: 0,
-      preArrivalSec: 4.5,
+      preArrivalSec: inCabin ? 0 : 4.5,
       phaseTimerSec: 0,
       guidanceEnabled: preset?.guidance ?? true,
       complianceRate: 0.75,
       playerPersona: scenario.player_persona,
-      playerInCabin: false,
-      playerXcm: doorCX,
-      playerYcm: -82,
-      playerTargetXcm: doorCX,
-      playerTargetYcm: -82,
-      playerYawRad: 0,
+      playerInCabin: inCabin,
+      playerXcm: spawnX,
+      playerYcm: spawnY,
+      playerTargetXcm: spawnX,
+      playerTargetYcm: spawnY,
+      playerYawRad: inCabin ? Math.PI : 0,
       playerPitchRad: -0.04,
       riders: [...scenario.initial_cabin_riders, ...scenario.lobby_companions],
       activeHint: null,
       tickPhase: Math.random() * 10,
+      completedStopFloors: [],
+      skippedStops: 0,
+      timeSavedSec: 0,
+      externalLobbyState: 'idle',
+      activeBypassEvent: null,
     };
   }
 
@@ -293,21 +312,36 @@ export class FleetSimulator {
   private resetBotToScenario(bot: SimBotInstance, next: ScenarioConfig) {
     const spec = getLiftSpec(next.lift_type);
     const doorCX = Math.round((spec.door_x_min_cm + spec.door_x_max_cm) / 2);
+    const inCabin = Boolean(next.starts_in_cabin);
+    const spawnX = inCabin
+      ? next.player_spawn_cm?.[0] ?? Math.round(spec.width_cm * 0.5)
+      : doorCX;
+    const spawnY = inCabin
+      ? next.player_spawn_cm?.[1] ?? Math.round(spec.depth_cm * 0.78)
+      : -80;
+
     bot.scenario = next;
     bot.liftType = next.lift_type;
+    bot.cameraMode = next.default_camera_mode ?? 'first_person';
     bot.playerPersona = next.player_persona;
     bot.currentFloor = next.start_floor;
-    bot.visualFloor = next.start_floor + 1.0;
-    bot.phase = 'pre_arrival';
-    bot.preArrivalSec = 4.5;
+    bot.visualFloor = inCabin ? next.start_floor : next.start_floor + 1.0;
+    bot.phase = inCabin ? 'riding' : 'pre_arrival';
+    bot.preArrivalSec = inCabin ? 0 : 4.5;
+    bot.phaseTimerSec = 0;
     bot.doorOpenProgress = 0;
-    bot.playerInCabin = false;
-    bot.playerXcm = doorCX;
-    bot.playerYcm = -80;
-    bot.playerTargetXcm = doorCX;
-    bot.playerTargetYcm = -80;
-    bot.playerYawRad = 0;
+    bot.playerInCabin = inCabin;
+    bot.playerXcm = spawnX;
+    bot.playerYcm = spawnY;
+    bot.playerTargetXcm = spawnX;
+    bot.playerTargetYcm = spawnY;
+    bot.playerYawRad = inCabin ? Math.PI : 0;
     bot.riders = [...next.initial_cabin_riders, ...next.lobby_companions];
+    bot.completedStopFloors = [];
+    bot.skippedStops = 0;
+    bot.timeSavedSec = 0;
+    bot.externalLobbyState = 'idle';
+    bot.activeBypassEvent = null;
   }
 
   public tick(dt: number): DeviceTelemetry[] {
@@ -333,6 +367,11 @@ export class FleetSimulator {
           bot.playerXcm += (pdx / pd) * step;
           bot.playerYcm += (pdy / pd) * step;
           if (bot.playerYcm >= 10) bot.playerInCabin = true;
+        }
+
+        // Clear expired bypass/JEV banner
+        if (bot.activeBypassEvent && Date.now() > bot.activeBypassEvent.expiresAt) {
+          bot.activeBypassEvent = null;
         }
 
         // Advance simplified realistic game loop
@@ -369,14 +408,118 @@ export class FleetSimulator {
             bot.phase = 'riding';
           }
         } else if (bot.phase === 'riding') {
-          bot.visualFloor = Math.max(1, bot.visualFloor - dt * 0.48);
-          bot.currentFloor = Math.max(1, Math.ceil(bot.visualFloor - 0.1));
-          if (bot.currentFloor === Math.max(4, bot.scenario.start_floor - 3) && bot.phaseTimerSec > -5) {
-            bot.phase = 'mid_ride_shift';
-            bot.preArrivalSec = 4.0;
-            bot.phaseTimerSec = -10;
-            if (bot.scenario.id === 'trapped_exit' && bot.riders[0]) {
-              bot.riders[0].exiting_now = true;
+          bot.visualFloor = Math.max(1, bot.visualFloor - dt * 0.55);
+          bot.currentFloor = Math.max(1, Math.ceil(bot.visualFloor - 0.15));
+
+          // S2.2 External Lobby Camera caller choreography for bots
+          const emptyStop = bot.scenario.mid_ride_stops.find(
+            (st) => st.kind === 'skip_empty_lobby' && !bot.completedStopFloors.includes(st.floor),
+          );
+          if (emptyStop) {
+            const phantomId = `phantom_caller_${emptyStop.floor}`;
+            const hasPhantom = bot.riders.some((r) => r.id === phantomId);
+            if (bot.visualFloor <= emptyStop.floor + 2.35 && bot.visualFloor > emptyStop.floor + 1.45) {
+              if (!hasPhantom) {
+                const caller = createNpcEntity({
+                  prefix: phantomId,
+                  archetype: 'commuter',
+                  x_cm: doorCX,
+                  y_cm: -76,
+                  spec,
+                  in_cabin: false,
+                  dest_floor: 1,
+                  label: 'Lobby Caller',
+                });
+                bot.riders.push({ ...caller, id: phantomId, yaw_rad: Math.PI });
+              }
+              bot.externalLobbyState = 'waiting';
+            } else if (bot.visualFloor <= emptyStop.floor + 1.45 && hasPhantom) {
+              bot.riders = bot.riders.map((r) =>
+                r.id === phantomId
+                  ? { ...r, target_x_cm: spec.width_cm + 118, target_y_cm: -108 }
+                  : r,
+              );
+            }
+          }
+          if (
+            bot.riders.some(
+              (r) =>
+                r.id.startsWith('phantom_caller_') &&
+                bot.visualFloor <= Number(r.id.replace('phantom_caller_', '')) - 0.85,
+            )
+          ) {
+            bot.riders = bot.riders.filter(
+              (r) =>
+                !r.id.startsWith('phantom_caller_') ||
+                bot.visualFloor > Number(r.id.replace('phantom_caller_', '')) - 0.85,
+            );
+            if (bot.externalLobbyState === 'departed_cancelled') bot.externalLobbyState = 'idle';
+          }
+
+          const upcomingStop = bot.scenario.mid_ride_stops.find(
+            (st) =>
+              !bot.completedStopFloors.includes(st.floor) &&
+              st.floor > 1 &&
+              bot.visualFloor <= st.floor + 0.9,
+          );
+
+          if (upcomingStop) {
+            const shouldSkip =
+              bot.guidanceEnabled &&
+              upcomingStop.exiting_rider_ids.length === 0 &&
+              (upcomingStop.kind === 'skip_full' ||
+                upcomingStop.kind === 'skip_empty_lobby' ||
+                (upcomingStop.kind === 'jev_adaptive' &&
+                  upcomingStop.jev_decision?.recommendation === 'skip'));
+
+            if (shouldSkip) {
+              bot.completedStopFloors.push(upcomingStop.floor);
+              bot.skippedStops += 1;
+              bot.timeSavedSec += 12;
+              if (upcomingStop.kind === 'skip_empty_lobby') {
+                bot.externalLobbyState = 'departed_cancelled';
+              }
+              const kind: BypassEventBanner['kind'] =
+                upcomingStop.kind === 'skip_full'
+                  ? 'skip_full'
+                  : upcomingStop.kind === 'skip_empty_lobby'
+                    ? 'skip_empty_lobby'
+                    : 'jev_skip';
+              const fStr = String(upcomingStop.floor).padStart(2, '0');
+              bot.activeBypassEvent = {
+                floor: upcomingStop.floor,
+                kind,
+                headline:
+                  kind === 'skip_full'
+                    ? `F${fStr} SKIPPED · CAR FULL`
+                    : kind === 'skip_empty_lobby'
+                      ? `F${fStr} CANCELLED · LOBBY EMPTY`
+                      : `F${fStr} JEV SKIPPED · DELAY > BENEFIT`,
+                detail: upcomingStop.jev_decision?.reason ?? upcomingStop.title,
+                timeSavedSec: 12,
+                jevDecision: upcomingStop.jev_decision,
+                expiresAt: Date.now() + 5200,
+              };
+            } else {
+              bot.completedStopFloors.push(upcomingStop.floor);
+              const exSet = new Set(upcomingStop.exiting_rider_ids);
+              bot.riders = bot.riders.map((r) =>
+                exSet.has(r.id) ? { ...r, exiting_now: true } : r,
+              );
+              if (upcomingStop.kind === 'jev_adaptive' && upcomingStop.jev_decision) {
+                const fStr = String(upcomingStop.floor).padStart(2, '0');
+                bot.activeBypassEvent = {
+                  floor: upcomingStop.floor,
+                  kind: 'jev_stop',
+                  headline: `F${fStr} JEV STOP · REALLOCATING`,
+                  detail: upcomingStop.jev_decision.reason,
+                  timeSavedSec: 0,
+                  jevDecision: upcomingStop.jev_decision,
+                  expiresAt: Date.now() + 6500,
+                };
+              }
+              bot.phase = 'mid_ride_shift';
+              bot.preArrivalSec = Math.min(4.2, upcomingStop.pre_arrival_sec);
             }
           } else if (bot.visualFloor <= 1.05) {
             bot.phase = 'debrief';
@@ -460,9 +603,15 @@ export class FleetSimulator {
       liftType: bot.liftType,
       scenarioId: bot.scenario.id,
       scenarioName: bot.scenario.name,
+      milestoneTag: bot.scenario.milestone_tag,
       phase: bot.phase,
       phaseMode: frame.phase_mode,
       lobbyStatus: frame.lobby_status,
+      interventionMode: frame.intervention_mode,
+      externalLobbyState: bot.externalLobbyState,
+      activeBypassEvent: bot.activeBypassEvent,
+      skippedStops: bot.skippedStops,
+      timeSavedSec: bot.timeSavedSec,
       preArrivalSec: Math.ceil(bot.preArrivalSec),
       currentFloor: bot.currentFloor,
       targetFloor: 1,

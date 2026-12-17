@@ -7,7 +7,20 @@ export const cmToThree = (x:number,y:number,w=160,d=140): [number,number,number]
   [(x-w/2)/100,0,(d/2-y)/100];
 export const threeToCm = (x:number,z:number,w=160,d=140): XY =>
   [x*100+w/2,d/2-z*100];
+export type Mission = "vienna_door_hog" | "s1_no_intervention" | "truly_full_wait_next" |
+  "skip_full_onboard" | "skip_empty_lobby" | "jev_adaptive_75";
+export type Decision = {
+  floor: number; kind: "skip_full" | "skip_empty_lobby" | "jev_skip" | "jev_stop";
+  headline: string; detail: string; timeSavedSec: number;
+  jevDecision?: {
+    occupancyPct: number; trafficLevel: "normal" | "moderate" | "peak";
+    usableSpaceCm: number; boardingNeedLabel: string; boardingBenefitScore: number;
+    onboardDelayCostSec: number; onboardRiderCount: number; jevScore: number;
+    recommendation: "stop" | "skip"; reason: string;
+  };
+};
 export interface HallRequestEvent {
+  mission?: Mission;
   event:"hall_request"; floor:number; direction:"down"; request_type:Persona;
   session_id?:string; timestamp_ms?:number; scenario_id?:number; seed?:number;
   lift_type?:LiftType; extra_clearance_cm?:number; showcase?:boolean; pickup_extra_cm?:number;
@@ -28,6 +41,9 @@ export interface Rider {
 }
 export type LanePlan = { lane_cm: number; player_cm: number; move_cm: number; status: "CLEAR"|"SHIFTING"|"FULL" };
 export interface GuidanceFrame {
+  mission?: Mission; decisions?: Decision[];
+  external_lobby?: "idle" | "waiting" | "departed_cancelled";
+  intervention_mode?: "reallocate" | "standby_no_intervention";
   comparison?: { base: LanePlan; actual: LanePlan } | null;
   event:"guidance_frame"; source:"sim"; seq:number; timestamp_ms:number;
   solver_latency_ms:number; floor:number; lift_type:LiftType; scenario_id:number|null;

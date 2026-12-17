@@ -1,4 +1,4 @@
-import type { GuidanceFrame } from '../../../../shared/v1';
+import type { GuidanceFrame, Mission } from '../../../../shared/v1';
 import { create } from 'zustand';
 import { suitcase } from './suitcase';
 
@@ -6,16 +6,18 @@ export const isNotebook = typeof document !== 'undefined' && document.documentEl
 export const demoParams = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
 if (isNotebook) {
   for (const [key, value] of Object.entries({
-    backend: 'live', ai: '1', case: '4', view: 'cutaway', loop: '0', assist: '0',
+    backend: 'live', ai: '1', case: '2', view: 'cutaway', loop: '0', assist: '0',
   })) if (!demoParams.has(key)) demoParams.set(key, value);
 }
 export const aiDemo = demoParams.get('ai') === '1' && demoParams.get('backend') === 'live';
 
-export const showcaseRoute = aiDemo && demoParams.get('case') === '4' && demoParams.get('showcase') !== '0';
+export const showcaseRoute = aiDemo && demoParams.get('showcase') !== '0';
 
 type Result = { provider: string; model?: string; footprint_class?: string; object_label: string; extra_clearance_cm: number; fallback_reason?: string };
 type Vision = {
   showcase?: boolean;
+  mission?: Mission;
+  decisions?: GuidanceFrame['decisions'];
   comparison?: GuidanceFrame['comparison'];
   events?: GuidanceFrame['telemetry']['events'];
   action?: string;
@@ -27,17 +29,18 @@ export function trackStop(f: GuidanceFrame) {
   const last = f.telemetry.events[f.telemetry.events.length - 1];
   const waiting = f.riders.find(r => r.action === 'wait');
   const rider = walking || waiting;
-  const name = rider?.persona === 'stroller' ? 'Stroller' : 'Traveler';
+  const label = (p?: string) => p === 'wheelchair' ? 'Wheelchair user' : p === 'stroller' ? 'Stroller' : 'Traveler';
+  const name = label(rider?.persona);
   const action = walking ? name + (walking.action === 'exit' ? ' leaving the lift' : ' boarding')
     : f.lobby_status === 'FULL' ? 'No clear route'
-    : f.shift_assignments.some(a => a.rider_id === 'player') ? 'Your move · traveler waiting'
+    : f.shift_assignments.some(a => a.rider_id === 'player') ? 'Your move · ' + name.toLowerCase() + ' waiting'
     : f.lobby_status === 'SHIFTING' ? 'Making room for the ' + name.toLowerCase()
     : f.exit_id ? 'Let the traveler exit first'
     : waiting ? name + ' waiting · lane clear'
-    : last ? (last.kind === 'stroller' ? 'Stroller' : 'Traveler') + ' ' + last.result : '';
+    : last ? label(last.kind) + ' ' + last.result : '';
   const state = useVision.getState();
-  if (state.action !== action || !state.comparison && f.comparison || state.events?.length !== f.telemetry.events.length) {
-    useVision.setState({ comparison: f.comparison, events: f.telemetry.events, action });
+  if (state.decisions?.length !== f.decisions?.length || state.action !== action || !state.comparison && f.comparison || state.events?.length !== f.telemetry.events.length) {
+    useVision.setState({ decisions: f.decisions, comparison: f.comparison, events: f.telemetry.events, action });
   }
 }
 

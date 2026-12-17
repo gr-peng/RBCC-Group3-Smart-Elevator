@@ -1,7 +1,7 @@
 import type { ClientEvent, GuidanceFrame, ServerEvent } from '../../../../shared/v1';
 import type { GenerateScenarioOptions } from '../../engine/scenarioGenerator';
 import type { PlayerPersona } from '../../types/contract';
-import { persona, scenarioBody, scenarioConfig, type Preset } from './liveContract';
+import { missions, persona, scenarioBody, scenarioConfig, type Preset } from './liveContract';
 
 import { aiDemo, showcaseRoute, trackStop, isNotebook, inspectProp, NotebookChannel, useVision } from './notebook';
 
@@ -73,10 +73,16 @@ export class LiveWebSocketAdapter {
       }
       const showcase = showcaseRoute && body.scenario_id === 4 && body.lift_type === 'large' &&
         body.persona === 'comfort' && (body.floor ?? 10) >= 8;
-      useVision.setState({ showcase, comparison: null, events: [], action: '' });
-      if (aiDemo) await inspectProp(controller.signal);
+      const selected = missions.find(m => m.id === opts.scenarioId);
+      const mission = (aiDemo || body.scenario_id === 0) ? selected?.id : undefined;
+      useVision.setState({ mission, showcase: showcase || !!mission, comparison: null, events: [],
+        action: '', decisions: [], applied: 0, result: undefined, reason: undefined, busy: false });
+      if (aiDemo && (!mission || mission === 'vienna_door_hog' || mission === 'jev_adaptive_75')) {
+        await inspectProp(controller.signal);
+      }
       if (controller.signal.aborted) return;
-      const data = await post<Preset>('scenario', showcase ? { ...body, showcase } : body, controller.signal);
+      const request = mission ? { mission, seed, compliance_rate: body.compliance_rate } : showcase ? { ...body, showcase } : body;
+      const data = await post<Preset>('scenario', request, controller.signal);
       if (controller.signal.aborted) return;
       const config = scenarioConfig(data);
       this.preset = data;
@@ -106,7 +112,7 @@ export class LiveWebSocketAdapter {
         if (this.lastSeq < 0) this.status('live_sim', id);
         this.lastSeq = msg.seq;
         if (msg.phase === 'idle') return;
-        if (msg.scenario_id !== data.scenario_id || msg.lift_type !== data.lift_type) {
+        if (msg.mission !== data.mission || msg.scenario_id !== data.scenario_id || msg.lift_type !== data.lift_type) {
           this.fail('Session does not match the loaded preset');
           return;
         }
@@ -123,7 +129,7 @@ export class LiveWebSocketAdapter {
           this.requestedStep = undefined;
         }
         this.frame = msg;
-        if (showcase) trackStop(msg);
+        if (showcase || mission) trackStop(msg);
         if (typeof msg.metrics.doorway_clear === 'boolean') {
           this.samples++;
           this.clear += Number(msg.metrics.doorway_clear);
@@ -141,7 +147,16 @@ export class LiveWebSocketAdapter {
   }
 
   send(event: ClientEvent) {
-    if (this.ws?.readyState !== WebSocket.OPEN) return false;
+    // An onboard ride queues its call before the first idle frame arrives.
+    if (!this.ws) return false;
+    if (this.ws.readyState !== WebSocket.OPEN && !(this.ws instanceof NotebookChannel)) {
+      if (this.ws.readyState !== WebSocket.CONNECTING) return false;
+      const socket = this.ws;
+      socket.addEventListener('open', () => {
+        if (this.ws === socket) socket.send(JSON.stringify(event));
+      }, { once: true });
+      return true;
+    }
     if (event.event === 'player_state' && this.frame?.shift_assignments.some(a => a.rider_id === 'player')) {
       this.requestedStep = { x: event.x_cm, y: event.y_cm, until: performance.now() + 4000 };
     }
@@ -153,7 +168,8 @@ export class LiveWebSocketAdapter {
     if (!this.preset) return false;
     this.send({ event: 'control_config', input_mode: 'sim', guidance_enabled: enabled, compliance_rate: rate });
     const { active, result } = useVision.getState();
-    const pickup = this.preset.hall_request.showcase && player === 'commuter';
+    const pickup = (this.preset.hall_request.showcase || this.preset.mission === 'vienna_door_hog' ||
+      this.preset.mission === 'jev_adaptive_75') && player === 'commuter';
     const extra = aiDemo && active && (pickup || player === 'luggage') && result?.provider === 'qwen'
       ? result.extra_clearance_cm : 0;
     useVision.setState({ applied: extra });

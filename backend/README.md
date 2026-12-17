@@ -4,17 +4,30 @@ One FastAPI process owns each cabin, NPC decisions, repositioning, door timing, 
 
 ## Run
 
-In Colab open notebooks/Space_Matters_Backend_v1.ipynb and run the cells in order. It includes a snapshot of the source. A CPU runtime is enough for the simulation. To exercise local Qwen, select a GPU runtime and enable USE_QWEN. The first generation downloads the model and may take several minutes. No shared public tunnel starts.
+Open the [backend notebook](notebooks/Space_Matters_Backend_v1.ipynb) in [Google Colab](https://colab.research.google.com/github/gr-peng/RBCC-Group3-Smart-Elevator/blob/main/backend/notebooks/Space_Matters_Backend_v1.ipynb) and run the cells in order. It includes a snapshot of the source. A CPU runtime is enough for the simulation. To exercise local Qwen, select a GPU runtime and enable USE_QWEN. The first generation downloads the model and may take several minutes. No shared public tunnel starts.
 
-For a laptop run these from the backend directory with Python 3.11 or 3.12.
+For local development, start at the repository root with Python 3.11 or 3.12 and an activated virtual environment.
 
 ```bash
+cd backend
 python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
 python -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
-In a second terminal in the same directory run python smoke.py. It opens a real socket, watches a 40 cm step, waits for the doors, enters and presses floor 1. Open [Swagger](http://127.0.0.1:8000/docs) and see [the game contract](../shared/contract.md) and [TypeScript types](../shared/v1.ts). For local GPU inference install a compatible PyTorch and torchvision, install requirements-qwen.txt and set SM_QWEN=1 before starting. A single background worker bounds concurrency. Short defaults (850 ms for text, 1150 ms for vision) return labeled fallbacks on timeouts. Use SM_AI_TIMEOUT_S=30 for exploratory GPU testing after the model is warm.
+In a second terminal in the same directory run python smoke.py. It opens a real socket, watches a 40 cm step, waits for the doors, enters and presses floor 1. Open [Swagger](http://127.0.0.1:8000/docs) and see [the game contract](https://github.com/gr-peng/RBCC-Group3-Smart-Elevator/blob/a54b032c7f2b4d0c46fcdd0ed7e2c1a09cd9b10c/shared/contract.md) and [TypeScript types](https://github.com/gr-peng/RBCC-Group3-Smart-Elevator/blob/a54b032c7f2b4d0c46fcdd0ed7e2c1a09cd9b10c/shared/v1.ts). For local GPU inference install a compatible PyTorch and torchvision, install requirements-qwen.txt and set SM_QWEN=1 before starting. A single background worker bounds concurrency. Short defaults (850 ms for text, 1150 ms for vision) return labeled fallbacks on timeouts. Use SM_AI_TIMEOUT_S=30 for exploratory GPU testing after the model is warm.
+
+## Connecting the 3D client
+
+The backend starts independently of the web app. The [tested client and setup guide](https://github.com/gr-peng/RBCC-Group3-Smart-Elevator/blob/a54b032c7f2b4d0c46fcdd0ed7e2c1a09cd9b10c/LIVE_DEMO.md) show the matching WebSocket and Colab clients. The optional `colab_game.py` bridge expects a built `web/dist` and an API process on port 8000. Use the linked integration version for the interactive demo. Starting the API alone does not switch a standalone 3D client to live mode.
+
+For the interactive door scenario, POST to `/api/ai/scenario` with the following request.
+
+```json
+{"scenario_id":4,"showcase":true,"lift_type":"large","persona":"comfort","floor":10,"seed":42,"compliance_rate":1}
+```
+
+Send the returned `control_config` and `hall_request` over `/ws/session/demo`. Pass the validated suitcase clearance in `hall_request.pickup_extra_cm` to enable the vision buffer. On boarding, use the last point of `lane_path_cm` for the player pose and set `pressed_floor` to 1. At F7, the server waits for a manual `player_state` update matching the player's shift cue. The traveler boards at F7 and leaves before the stroller boards at F4. Read `telemetry.events` for the actual outcomes.
 
 ## Scenario checks
 

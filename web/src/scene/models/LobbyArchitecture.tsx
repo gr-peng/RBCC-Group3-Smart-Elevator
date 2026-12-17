@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { LiftClassSpec } from '../../engine/liftSpecs';
+import type { ExternalLobbyState } from '../../types/contract';
 import type { CameraMode } from '../../types/fleet';
 import {
   getConcreteTexture,
@@ -17,6 +18,7 @@ interface LobbyArchitectureProps {
   currentFloor: number;
   isMoving: boolean;
   cameraMode: CameraMode;
+  externalLobbyState?: ExternalLobbyState;
 }
 
 interface LeafSpec {
@@ -95,6 +97,7 @@ export const LobbyArchitecture: React.FC<LobbyArchitectureProps> = React.memo(({
   currentFloor,
   isMoving,
   cameraMode,
+  externalLobbyState = 'idle',
 }) => {
   const W = spec.width_cm / 100;
   const D = spec.depth_cm / 100;
@@ -265,6 +268,39 @@ export const LobbyArchitecture: React.FC<LobbyArchitectureProps> = React.memo(({
         <meshBasicMaterial color="#161618" transparent opacity={0.34} />
       </mesh>
 
+      {/* External Lobby Camera (EXT·CAM) Floor Sensing Footprint in Cutaway / ToF views */}
+      {(isCutaway || isOverhead) && externalLobbyState !== 'idle' && (
+        <group position={[doorCenterX, 0.005, halfD + 0.85]}>
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[doorW + 0.8, 1.38]} />
+            <meshBasicMaterial
+              color={externalLobbyState === 'departed_cancelled' ? '#10b981' : '#f59e0b'}
+              transparent
+              opacity={externalLobbyState === 'departed_cancelled' ? 0.16 : 0.22}
+              depthWrite={false}
+            />
+          </mesh>
+          <mesh position={[0, 0.001, -0.69]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[doorW + 0.8, 0.022]} />
+            <meshBasicMaterial
+              color={externalLobbyState === 'departed_cancelled' ? '#10b981' : '#f59e0b'}
+              transparent
+              opacity={0.78}
+              depthWrite={false}
+            />
+          </mesh>
+          <mesh position={[0, 0.001, 0.69]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[doorW + 0.8, 0.022]} />
+            <meshBasicMaterial
+              color={externalLobbyState === 'departed_cancelled' ? '#10b981' : '#f59e0b'}
+              transparent
+              opacity={0.78}
+              depthWrite={false}
+            />
+          </mesh>
+        </group>
+      )}
+
       {!isOverhead && (
         <>
           <mesh position={[-lobbyW / 2 + leftWallSpan / 2, H / 2, halfD + 0.08]} material={mats.concreteCutaway}>
@@ -304,6 +340,29 @@ export const LobbyArchitecture: React.FC<LobbyArchitectureProps> = React.memo(({
                 <meshBasicMaterial map={ledTex} />
               </mesh>
             </group>
+          </group>
+
+          {/* Architectural External Lobby Camera (EXT·CAM) above lobby E-Ink transom */}
+          <group position={[doorCenterX, doorH + 0.56, halfD + 0.175]} rotation={[0.38, 0, 0]}>
+            <mesh material={mats.alumFrame}>
+              <boxGeometry args={[0.13, 0.048, 0.058]} />
+            </mesh>
+            <mesh position={[0, -0.002, 0.032]} rotation={[Math.PI / 2, 0, 0]} material={mats.darkSteel}>
+              <cylinderGeometry args={[0.016, 0.018, 0.024, 14]} />
+            </mesh>
+            {/* Status LED: Amber = scanning waiting caller, Emerald = empty lobby / stop cancelled, Slate = idle */}
+            <mesh position={[0.044, 0.012, 0.03]}>
+              <sphereGeometry args={[0.007, 10, 10]} />
+              <meshBasicMaterial
+                color={
+                  externalLobbyState === 'waiting'
+                    ? '#f59e0b'
+                    : externalLobbyState === 'departed_cancelled'
+                      ? '#10b981'
+                      : '#64748b'
+                }
+              />
+            </mesh>
           </group>
 
           {/* Bold Swiss Floor Supergraphic Plaque */}

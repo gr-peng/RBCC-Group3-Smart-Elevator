@@ -3,6 +3,7 @@ import { Environment, Lightformer } from '@react-three/drei';
 import { useThree } from '@react-three/fiber';
 import { getLiftSpec, type LiftClassId } from '../engine/liftSpecs';
 import type {
+  ExternalLobbyState,
   HallRequestType,
   IncomingSpot,
   LobbyStatus,
@@ -39,6 +40,10 @@ export interface ElevatorWorldProps {
   exitCorridorPoly?: [number, number][];
   privacyBlobGrid?: number[][] | null;
   einkSubtitle?: string;
+  externalLobbyState?: ExternalLobbyState;
+  copStatusBanner?: string;
+  standbyNoIntervention?: boolean;
+  standbyQuiet?: boolean;
   forceShowPlayerAvatar?: boolean;
   onSelectHallRequest?: (req: HallRequestType) => void;
   onPressHallCall?: () => void;
@@ -132,6 +137,10 @@ export const ElevatorWorld: React.FC<ElevatorWorldProps> = React.memo(({
   exitCorridorPoly,
   privacyBlobGrid,
   einkSubtitle,
+  externalLobbyState = 'idle',
+  copStatusBanner,
+  standbyNoIntervention = false,
+  standbyQuiet = false,
   forceShowPlayerAvatar = false,
   onSelectHallRequest = NOOP,
   onPressHallCall = NOOP,
@@ -163,6 +172,7 @@ export const ElevatorWorld: React.FC<ElevatorWorldProps> = React.memo(({
         currentFloor={currentFloor}
         isMoving={isMoving}
         cameraMode={cameraMode}
+        externalLobbyState={externalLobbyState}
       />
 
       <HardwareFixtures
@@ -175,6 +185,8 @@ export const ElevatorWorld: React.FC<ElevatorWorldProps> = React.memo(({
         pressedFloors={pressedFloors}
         currentFloor={currentFloor}
         einkSubtitle={einkSubtitle}
+        copStatusBanner={copStatusBanner}
+        standbyNoIntervention={standbyNoIntervention}
         onSelectHallRequest={onSelectHallRequest}
         onPressHallCall={onPressHallCall}
         onPressInteriorFloor={onPressInteriorFloor}
@@ -191,6 +203,7 @@ export const ElevatorWorld: React.FC<ElevatorWorldProps> = React.memo(({
         exitCorridorPoly={exitCorridorPoly}
         privacyBlobGrid={privacyBlobGrid}
         cameraMode={cameraMode}
+        standbyQuiet={standbyQuiet}
         onClickSpot={onClickSpot}
       />
 

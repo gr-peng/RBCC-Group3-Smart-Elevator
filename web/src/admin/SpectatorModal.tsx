@@ -66,9 +66,32 @@ export const SpectatorModal: React.FC<SpectatorModalProps> = ({
   onClose,
   onSendCommand,
 }) => {
-  const [viewMode, setViewMode] = useState<CameraMode>('first_person');
+  const [viewMode, setViewMode] = useState<CameraMode>(() =>
+    telemetry.scenarioId === 'skip_empty_lobby' ? 'cutaway' : 'first_person',
+  );
   const [toastText, setToastText] = useState('');
   const spec = getLiftSpec(telemetry.liftType);
+
+  const standbyNoIntervention =
+    telemetry.scenarioId === 's1_no_intervention' &&
+    telemetry.interventionMode === 'standby_no_intervention' &&
+    !telemetry.activeBypassEvent;
+  const standbyQuiet =
+    (standbyNoIntervention && telemetry.shiftAssignments.length === 0) ||
+    telemetry.phase === 'riding';
+
+  let copStatusBanner: string | undefined;
+  if (telemetry.activeBypassEvent) {
+    const f = String(telemetry.activeBypassEvent.floor).padStart(2, '0');
+    if (telemetry.activeBypassEvent.kind === 'skip_full') copStatusBanner = `SKIP F${f} · CAR FULL`;
+    else if (telemetry.activeBypassEvent.kind === 'skip_empty_lobby') copStatusBanner = `CANCEL F${f} · EMPTY`;
+    else if (telemetry.activeBypassEvent.kind === 'jev_skip') copStatusBanner = `JEV SKIP · F${f}`;
+    else copStatusBanner = `JEV STOP · F${f}`;
+  } else if (telemetry.externalLobbyState === 'waiting') {
+    copStatusBanner = 'EXT CAM · SCANNING';
+  } else if (standbyNoIntervention) {
+    copStatusBanner = 'PATH CLEAR · STANDBY';
+  }
 
   const sendHint = () => {
     const trimmed = toastText.trim();
@@ -176,15 +199,27 @@ export const SpectatorModal: React.FC<SpectatorModalProps> = ({
               incomingSpot={telemetry.incomingSpot}
               clearCorridorPoly={telemetry.clearCorridorPoly}
               exitCorridorPoly={telemetry.exitCorridorPoly}
+              externalLobbyState={telemetry.externalLobbyState}
+              copStatusBanner={copStatusBanner}
+              standbyNoIntervention={standbyNoIntervention}
+              standbyQuiet={standbyQuiet}
               forceShowPlayerAvatar={viewMode !== 'first_person'}
             />
             <SpectatorCameraSync telemetry={telemetry} viewMode={viewMode} />
           </Canvas>
 
           {/* Live HUD Metrics Overlay inside Spectator */}
-          <div className="pointer-events-none absolute left-3 top-3 flex gap-2 font-mono text-xs">
+          <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap gap-2 font-mono text-xs">
+            {telemetry.milestoneTag && (
+              <div className="border border-black bg-signal px-2.5 py-1 font-bold text-ink">
+                {telemetry.milestoneTag}
+              </div>
+            )}
             <div className="border border-black bg-slatefloor/90 px-2.5 py-1 text-signal">
               STATUS: <strong>{telemetry.lobbyStatus}</strong>
+            </div>
+            <div className="border border-black bg-slatefloor/90 px-2.5 py-1 text-concrete">
+              OCC: <strong>{telemetry.metrics.occupancy_pct}%</strong>
             </div>
             <div className="border border-black bg-slatefloor/90 px-2.5 py-1 text-concrete">
               LANE: <strong>{telemetry.metrics.doorway_clearance_cm}cm</strong>
@@ -192,10 +227,45 @@ export const SpectatorModal: React.FC<SpectatorModalProps> = ({
             <div className="border border-black bg-slatefloor/90 px-2.5 py-1 text-concrete">
               SPACING: <strong>{telemetry.metrics.avg_spacing_cm}cm</strong>
             </div>
+            {(telemetry.skippedStops ?? 0) > 0 && (
+              <div className="border border-black bg-emerald-950/90 px-2.5 py-1 text-emerald-300">
+                SKIPPED: <strong>{telemetry.skippedStops} (+{telemetry.timeSavedSec ?? 0}s)</strong>
+              </div>
+            )}
+            {telemetry.externalLobbyState && telemetry.externalLobbyState !== 'idle' && (
+              <div className="border border-black bg-slatefloor/90 px-2.5 py-1 text-amber-300">
+                EXT CAM: <strong>{telemetry.externalLobbyState.toUpperCase()}</strong>
+              </div>
+            )}
             <div className="border border-black bg-slatefloor/90 px-2.5 py-1 text-signal">
               SCORE: <strong>{telemetry.spaceScore}</strong>
             </div>
           </div>
+
+          {/* Live AI / JEV / External Camera Decision Card inside Spectator */}
+          {telemetry.activeBypassEvent && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-4">
+              <div className="border-2 border-signal bg-slatefloor/95 px-4 py-2 text-center font-mono text-xs text-concrete shadow-[4px_4px_0_#000]">
+                <div className="font-bold text-signal">{telemetry.activeBypassEvent.headline}</div>
+                {telemetry.activeBypassEvent.jevDecision ? (
+                  <div className="mt-0.5 text-[11px] text-concrete/85">
+                    Occ {telemetry.activeBypassEvent.jevDecision.occupancyPct}% · Traffic{' '}
+                    {telemetry.activeBypassEvent.jevDecision.trafficLevel.toUpperCase()} · Space{' '}
+                    {telemetry.activeBypassEvent.jevDecision.usableSpaceCm}cm · Delay{' '}
+                    {telemetry.activeBypassEvent.jevDecision.onboardDelayCostSec}s (
+                    {telemetry.activeBypassEvent.jevDecision.onboardRiderCount} pax) · JEV{' '}
+                    {telemetry.activeBypassEvent.jevDecision.jevScore >= 0 ? '+' : ''}
+                    {telemetry.activeBypassEvent.jevDecision.jevScore} →{' '}
+                    {telemetry.activeBypassEvent.jevDecision.recommendation.toUpperCase()}
+                  </div>
+                ) : (
+                  <div className="mt-0.5 text-[11px] text-concrete/80">
+                    {telemetry.activeBypassEvent.detail}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Instant Live Operator Controls Strip */}

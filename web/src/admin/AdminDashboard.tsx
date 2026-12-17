@@ -25,6 +25,7 @@ export const AdminDashboard: React.FC = () => {
   const relayRef = useRef<LocalRelayAdapter | null>(null);
   const simRef = useRef<FleetSimulator | null>(null);
   const [showQr, setShowQr] = useState(false);
+  const [milestoneFilter, setMilestoneFilter] = useState<'ALL' | 'S1' | 'S2.1' | 'S2.2' | 'S3'>('ALL');
   const [pinAttempt, setPinAttempt] = useState('');
   const [pinError, setPinError] = useState(false);
 
@@ -145,6 +146,19 @@ export const AdminDashboard: React.FC = () => {
         )
       : 0;
   const guidedCount = deviceList.filter((d) => d.telemetry.guidanceEnabled).length;
+  const avgOccupancy =
+    deviceList.length > 0
+      ? Math.round(
+          deviceList.reduce((acc, d) => acc + d.telemetry.metrics.occupancy_pct, 0) /
+            deviceList.length,
+        )
+      : 0;
+  const totalSkippedStops = deviceList.reduce((acc, d) => acc + (d.telemetry.skippedStops ?? 0), 0);
+  const totalTimeSavedSec = deviceList.reduce((acc, d) => acc + (d.telemetry.timeSavedSec ?? 0), 0);
+  const filteredDevices =
+    milestoneFilter === 'ALL'
+      ? deviceList
+      : deviceList.filter((d) => d.telemetry.milestoneTag === milestoneFilter);
   const hasSimBots = deviceList.some((d) => d.telemetry.isSimulated);
 
   // Optional Demo Day PIN Gate
@@ -269,42 +283,67 @@ export const AdminDashboard: React.FC = () => {
 
       {/* FLEET KPI TELEMETRY BAR */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink bg-white px-4 py-2 font-mono text-xs">
-        <div className="flex flex-wrap items-center gap-5">
+        <div className="flex flex-wrap items-center gap-4">
           <div>
-            ACTIVE DEVICES <strong className="ml-1 text-sm">{deviceList.length}</strong>
+            DEVICES <strong className="ml-1 text-sm">{deviceList.length}</strong>
           </div>
           <div>
-            VR HEADSETS <strong className="ml-1 text-sm">{vrCount}</strong>
+            VR <strong className="ml-1 text-sm">{vrCount}</strong>
           </div>
           <div>
             GUIDED <strong className="ml-1 text-sm">{guidedCount}/{deviceList.length}</strong>
           </div>
           <div>
-            AVG CLEARANCE <strong className="ml-1 text-sm">{avgClearance} cm</strong>
+            AVG OCC <strong className="ml-1 text-sm">{avgOccupancy}%</strong>
           </div>
           <div>
-            FLEET SCORE <strong className="ml-1 bg-signal px-1.5 py-0.5 text-sm">{avgScore}</strong>
+            AVG LANE <strong className="ml-1 text-sm">{avgClearance} cm</strong>
+          </div>
+          <div>
+            SKIPS <strong className="ml-1 text-sm">{totalSkippedStops}</strong>
+          </div>
+          <div>
+            SAVED <strong className="ml-1 text-sm text-emerald-700">~{totalTimeSavedSec}s</strong>
+          </div>
+          <div>
+            SCORE <strong className="ml-1 bg-signal px-1.5 py-0.5 text-sm">{avgScore}</strong>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 text-[11px]">
-          <span className="text-ink/60">DEFAULT CARD VIEW:</span>
-          <button
-            onClick={() => setGlobalCardView('pov')}
-            className={`border border-ink px-2 py-0.5 font-bold ${
-              globalCardView === 'pov' ? 'bg-signal text-ink' : 'bg-white'
-            }`}
-          >
-            Live Screen POV
-          </button>
-          <button
-            onClick={() => setGlobalCardView('radar')}
-            className={`border border-ink px-2 py-0.5 font-bold ${
-              globalCardView === 'radar' ? 'bg-signal text-ink' : 'bg-white'
-            }`}
-          >
-            2D Cabin Radar
-          </button>
+        <div className="flex flex-wrap items-center gap-3 text-[11px]">
+          <div className="flex items-center border border-ink">
+            {(['ALL', 'S1', 'S2.1', 'S2.2', 'S3'] as const).map((tag, idx) => (
+              <button
+                key={tag}
+                onClick={() => setMilestoneFilter(tag)}
+                className={`px-2 py-0.5 font-bold ${idx > 0 ? 'border-l border-ink' : ''} ${
+                  milestoneFilter === tag ? 'bg-slatefloor text-signal' : 'bg-white text-ink hover:bg-black/5'
+                }`}
+              >
+                {tag}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1">
+            <span className="text-ink/60">VIEW:</span>
+            <button
+              onClick={() => setGlobalCardView('pov')}
+              className={`border border-ink px-2 py-0.5 font-bold ${
+                globalCardView === 'pov' ? 'bg-signal text-ink' : 'bg-white'
+              }`}
+            >
+              Screen POV
+            </button>
+            <button
+              onClick={() => setGlobalCardView('radar')}
+              className={`border border-ink px-2 py-0.5 font-bold ${
+                globalCardView === 'radar' ? 'bg-signal text-ink' : 'bg-white'
+              }`}
+            >
+              2D Radar
+            </button>
+          </div>
         </div>
       </div>
 
@@ -345,9 +384,19 @@ export const AdminDashboard: React.FC = () => {
                   </a>
                 </div>
               </div>
+            ) : filteredDevices.length === 0 ? (
+              <div className="flex h-48 flex-col items-center justify-center border border-dashed border-ink/40 bg-white/70 p-6 text-center text-xs">
+                <div className="font-bold">No connected devices match Milestone {milestoneFilter}</div>
+                <button
+                  onClick={() => setMilestoneFilter('ALL')}
+                  className="swiss-btn mt-2 bg-signal px-3 py-1 font-bold"
+                >
+                  Show All Devices ({deviceList.length})
+                </button>
+              </div>
             ) : (
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {deviceList.map((rec) => (
+                {filteredDevices.map((rec) => (
                   <DeviceCard
                     key={rec.telemetry.deviceId}
                     record={rec}
@@ -378,6 +427,11 @@ export const AdminDashboard: React.FC = () => {
                       {new Date(log.timestamp).toLocaleTimeString()}
                     </span>
                     <span className="shrink-0 font-bold text-signal">[{log.deviceName}]</span>
+                    {log.category === 'milestone' && (
+                      <span className="shrink-0 bg-emerald-500/20 px-1 text-[10px] font-bold text-emerald-300">
+                        MILESTONE
+                      </span>
+                    )}
                     <span className="truncate text-concrete/90">{log.summary}</span>
                   </div>
                 ))}

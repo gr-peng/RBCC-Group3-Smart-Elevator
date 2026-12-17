@@ -1,8 +1,8 @@
-import type { GuidanceFrame as Frame, HallRequestEvent, Persona, Rider } from '../../../../shared/v1';
+import type { GuidanceFrame as Frame, HallRequestEvent, Mission, Persona, Rider } from '../../../../shared/v1';
 import type { GenerateScenarioOptions } from '../../engine/scenarioGenerator';
 import {
   ARCHETYPE_SPECS, personaToHallRequest, type GuidanceFrame, type PlayerPersona,
-  type RiderEntity, type RiderArchetype, type ScenarioConfig, type ScenarioId, type HallRequestType,
+  type RiderEntity, type RiderArchetype, type MidRideStopEvent, type ScenarioConfig, type ScenarioId, type HallRequestType,
 } from '../../types/contract';
 
 export const cases: ScenarioId[] = [
@@ -27,11 +27,21 @@ export function selectedPlayer(p: PlayerPersona, pad: HallRequestType): PlayerPe
   return personaToHallRequest(p) === pad ? p : players[pad];
 }
 
+export const missions = [
+  { key: 's1', id: 'vienna_door_hog', tag: 'S1', label: 'Make room', note: 'F8 · Step left for the wheelchair when prompted.' },
+  { key: 'clear', id: 's1_no_intervention', tag: 'S1', label: 'Clear path', note: 'The door is clear. Watch for a ride without any cues.' },
+  { key: 's2', id: 'skip_full_onboard', tag: 'S2.1', label: 'Full car', note: 'F8 · Check for space. F5 · Let a rider out.' },
+  { key: 'wait', id: 'truly_full_wait_next', tag: 'S2.1', label: 'Wait for next', note: 'Wait in the lobby until the next car arrives.' },
+  { key: 'empty', id: 'skip_empty_lobby', tag: 'S2.2', label: 'Caller leaves', note: 'Watch the waiting zone outside the lift at F8.' },
+  { key: 's3', id: 'jev_adaptive_75', tag: 'S3', label: 'JEV decisions', note: 'F8 · Suitcase. F5 · Wheelchair. JEV uses a simulated 75% load.' },
+] as const satisfies ReadonlyArray<{ key: string; id: Mission; tag: string; label: string; note: string }>;
+
 export type Preset = {
+  mission?: Mission; spawn?: [number, number]; milestone_tag?: ScenarioConfig['milestone_tag'];
   scenario_id: number; title: string; story: string; floor: number; lift_type: Frame['lift_type'];
   persona: Persona; compliance_rate: number; seed: number; hall_request: HallRequestEvent;
   riders: Array<Pick<Rider, 'id' | 'persona' | 'x_cm' | 'y_cm' | 'destination' | 'compliant' | 'group_id'>>;
-  stops: { floor: number; exiting: string[]; boarding: Persona[] }[];
+  stops: { floor: number; kind?: MidRideStopEvent['kind']; exiting: string[]; boarding: Persona[] }[];
 };
 
 export function scenarioBody(opts: GenerateScenarioOptions, seed?: number) {
@@ -57,15 +67,17 @@ function avatar(r: Preset['riders'][number] & Partial<Rider>, i: number): RiderE
 }
 
 export function scenarioConfig(s: Preset): ScenarioConfig {
-  const id = cases[s.scenario_id - 1];
+  const id = s.mission ?? cases[s.scenario_id - 1];
   if (!id || !s.hall_request || !s.stops || !s.riders) throw new Error('Unexpected scenario response');
   return {
+    starts_in_cabin: !!s.spawn, player_spawn_cm: s.spawn, milestone_tag: s.milestone_tag,
+    starts_full_wait_next: id === 'truly_full_wait_next',
     id, name: s.title, story: s.story, lift_type: s.lift_type, player_persona: players[s.persona],
     start_floor: s.floor, destination_floor: 1, recommended_compliance: s.compliance_rate,
     initial_cabin_riders: s.riders.map(avatar), lobby_companions: [],
     mid_ride_stops: s.stops.map(st => ({
       floor: st.floor, title: 'Stop at F' + st.floor,
-      kind: st.exiting.length ? (st.boarding.length ? 'two_way_exchange' : 'trapped_exit') : 'pickup',
+      kind: st.kind ?? (st.exiting.length ? (st.boarding.length ? 'two_way_exchange' : 'trapped_exit') : 'pickup'),
       exiting_rider_ids: st.exiting, pre_arrival_sec: 6,
       request_type: personaToHallRequest(players[st.boarding[0] ?? 'comfort']),
       boarding_riders: st.boarding.map((p, i) => avatar({
@@ -80,6 +92,7 @@ export function guidance(f: Frame): GuidanceFrame {
   return {
     event: 'guidance_frame', source: 'sim', timestamp_ms: f.timestamp_ms,
     solver_latency_ms: f.solver_latency_ms, lift_type: f.lift_type,
+    intervention_mode: f.intervention_mode ?? 'reallocate',
     phase_mode: f.exit_id ? 'alighting' : 'boarding',
     lobby_status: f.exit_id && f.lobby_status === 'CLEAR' ? 'EXITING' : f.lobby_status,
     pre_arrival_sec: f.pre_arrival_sec,

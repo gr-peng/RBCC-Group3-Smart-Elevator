@@ -101,6 +101,7 @@ async def private(request, call_next):
 
 @app.get("/")
 @app.get("/vr")
+@app.get("/admin")
 async def game():
     html = (DIST / "index.html").read_text()
     return HTMLResponse(html.replace('<html lang="en"', '<html data-colab="true" lang="en"'))
@@ -126,7 +127,7 @@ async def ask(kind: str, request: Request):
             options = Scenario.model_validate_json(raw)
         except ValidationError:
             raise HTTPException(422, "Invalid scenario") from None
-        if options.showcase:
+        if options.showcase or options.mission:
             return await new_run(options)
     res = await app.state.api.post("/api/ai/" + kind, content=raw,
                                    headers={"Content-Type":"application/json"})

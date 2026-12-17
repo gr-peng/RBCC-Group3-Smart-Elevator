@@ -68,6 +68,8 @@ export const VrGamePage: React.FC = () => {
   const guidanceFrame = useGameStore((s) => s.guidanceFrame);
   const scenarioId = useGameStore((s) => s.scenario.id);
   const scenarioSubtitle = useGameStore((s) => s.scenario.vlm_tags?.[0]?.quiet_lobby_cue);
+  const externalLobbyState = useGameStore((s) => s.externalLobbyState);
+  const activeBypassEvent = useGameStore((s) => s.activeBypassEvent);
   const spaceScore = useGameStore((s) => s.spaceScore);
   const debrief = useGameStore((s) => s.debrief);
   const debriefAutoRestartSec = useGameStore((s) => s.debriefAutoRestartSec);
@@ -170,6 +172,25 @@ export const VrGamePage: React.FC = () => {
   };
 
   const scenarioDef = getScenarioDefinition(scenarioId);
+  const standbyNoIntervention =
+    scenarioId === 's1_no_intervention' &&
+    guidanceFrame?.intervention_mode === 'standby_no_intervention' &&
+    !activeBypassEvent;
+  const standbyQuiet =
+    (standbyNoIntervention && (guidanceFrame?.shift_assignments.length ?? 0) === 0) ||
+    phase === 'riding';
+  let copStatusBanner: string | undefined;
+  if (activeBypassEvent) {
+    const f = String(activeBypassEvent.floor).padStart(2, '0');
+    if (activeBypassEvent.kind === 'skip_full') copStatusBanner = `SKIP F${f} · CAR FULL`;
+    else if (activeBypassEvent.kind === 'skip_empty_lobby') copStatusBanner = `CANCEL F${f} · EMPTY`;
+    else if (activeBypassEvent.kind === 'jev_skip') copStatusBanner = `JEV SKIP · F${f}`;
+    else copStatusBanner = `JEV STOP · F${f}`;
+  } else if (externalLobbyState === 'waiting') {
+    copStatusBanner = 'EXT CAM · SCANNING';
+  } else if (standbyNoIntervention && scenarioId === 's1_no_intervention') {
+    copStatusBanner = 'PATH CLEAR · STANDBY';
+  }
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-black">
@@ -205,6 +226,10 @@ export const VrGamePage: React.FC = () => {
             clearCorridorPoly={guidanceFrame?.clear_corridor_poly ?? []}
             exitCorridorPoly={guidanceFrame?.exit_corridor_poly}
             einkSubtitle={scenarioSubtitle}
+            externalLobbyState={externalLobbyState}
+            copStatusBanner={copStatusBanner}
+            standbyNoIntervention={standbyNoIntervention}
+            standbyQuiet={standbyQuiet}
             onSelectHallRequest={selectHallRequest}
             onPressHallCall={handlePressHallCall}
             onPressInteriorFloor={pressInteriorFloor}
@@ -253,6 +278,28 @@ export const VrGamePage: React.FC = () => {
                   <span className="border border-black bg-slatefloor/90 px-2 py-0.5 font-mono text-[10px] font-bold text-signal">
                     {gaze.targetLabel}
                   </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Mirrored compact Bypass / JEV Verdict Card for Stereo VR */}
+          {activeBypassEvent && phase !== 'debrief' && (
+            <div className="pointer-events-none fixed inset-x-0 top-10 z-30 grid grid-cols-2">
+              {[0, 1].map((eye) => (
+                <div key={eye} className="flex justify-center px-3">
+                  <div className="sm-surface-dark border-signal px-2.5 py-1 text-center">
+                    <div className="font-mono text-[10px] font-bold text-signal">
+                      {activeBypassEvent.headline}
+                    </div>
+                    {activeBypassEvent.jevDecision && (
+                      <div className="font-mono text-[9px] text-concrete/80">
+                        Occ {activeBypassEvent.jevDecision.occupancyPct}% ·{' '}
+                        {activeBypassEvent.jevDecision.trafficLevel.toUpperCase()} · JEV{' '}
+                        {activeBypassEvent.jevDecision.recommendation.toUpperCase()}
+                      </div>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -455,6 +502,15 @@ export const VrGamePage: React.FC = () => {
         <div className="pointer-events-none fixed inset-x-0 top-12 z-40 flex justify-center px-4">
           <div className="sm-surface-dark border-signal px-3 py-1.5 font-mono text-xs text-signal">
             {operatorToast.message}
+          </div>
+        </div>
+      )}
+
+      {launchedMode === 'touch' && activeBypassEvent && (
+        <div className="pointer-events-none fixed inset-x-0 top-20 z-30 flex justify-center px-4">
+          <div className="sm-surface-dark border-signal px-3 py-1.5 text-center font-mono text-[11px]">
+            <div className="font-bold text-signal">{activeBypassEvent.headline}</div>
+            <div className="text-[10px] text-concrete/80">{activeBypassEvent.detail}</div>
           </div>
         </div>
       )}

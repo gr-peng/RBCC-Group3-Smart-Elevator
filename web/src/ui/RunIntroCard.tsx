@@ -47,7 +47,7 @@ export const RunIntroCard: React.FC<RunIntroCardProps> = ({ variant = 'full' }) 
         <div className="sm-anim-bar h-1.5 bg-signal" />
         <div className="px-6 pb-6 pt-5 sm:px-8 sm:pb-7">
           <div className="font-mono text-xs text-signal">
-            Ride {runNumber} · Floor {scenario.start_floor} → {scenario.destination_floor}
+            Milestone {def.milestoneTag} · Ride {runNumber} · Floor {scenario.start_floor} → {scenario.destination_floor}
           </div>
           <h2 className="mt-2 text-4xl font-bold leading-none tracking-[-0.03em] sm:text-5xl">{def.moment}</h2>
           <p className="mt-3 max-w-[38ch] text-lg leading-snug text-concrete/90 sm:text-xl">{def.hook}</p>

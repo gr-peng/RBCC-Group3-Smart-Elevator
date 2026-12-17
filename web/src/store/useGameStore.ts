@@ -6,7 +6,9 @@ import {
   personaToArchetype,
   personaToHallRequest,
   type BacktestDataset,
+  type BypassEventBanner,
   type DebriefResponse,
+  type ExternalLobbyState,
   type GuidanceFrame,
   type HallRequestType,
   type IncomingSpot,
@@ -166,6 +168,13 @@ export function isVrDeviceMode(mode: ClientDeviceMode): boolean {
 /** Short callout for a mid-ride stop (shown in the HUD and mirrored to fleet telemetry). */
 export function describeStopEvent(ev: MidRideStopEvent): string {
   const f = `Floor ${ev.floor}`;
+  if (ev.kind === 'skip_full') return `${f} · Full car bypass (onboard stops kept)`;
+  if (ev.kind === 'skip_empty_lobby') return `${f} · External camera: lobby empty, stop cancelled`;
+  if (ev.kind === 'jev_adaptive') {
+    return ev.jev_decision?.recommendation === 'skip'
+      ? `${f} · JEV skipped stop (delay > benefit)`
+      : `${f} · JEV stop + shift for wheelchair`;
+  }
   if (ev.kind === 'trapped_exit') return `${f} · Rider at the back is getting off`;
   if (ev.kind === 'two_way_exchange') {
     const n = ev.exiting_rider_ids.length;
@@ -230,6 +239,8 @@ export interface GameStoreState {
   activeStopEvent: MidRideStopEvent | null;
   completedStopFloors: number[];
   midRideSubPhase: 'approaching' | 'exiting' | 'boarding' | 'done';
+  activeBypassEvent: BypassEventBanner | null;
+  externalLobbyState: ExternalLobbyState;
 
   // Run telemetry accumulators
   doorwayClearanceSamples: number[];
@@ -239,6 +250,8 @@ export interface GameStoreState {
   exitsUnblocked: number;
   totalExits: number;
   skippedCars: number;
+  skippedStops: number;
+  timeSavedSec: number;
   wheelchairBoarded: boolean;
   spaceScore: number;
 
@@ -526,20 +539,26 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     const token = runToken;
     const total = f.telemetry.npc_shift_cm;
     const count = (result: string) => f.telemetry.events.filter(e => e.result === result).length;
-    const headline = useVision.getState().showcase ?
-      count('boarded') + ' NPCs boarded · ' + count('exited') + ' exited' + (count('blocked') ? ' · ' + count('blocked') + ' blocked' : '') :
+    const headline = f.mission === 's1_no_intervention' ? 'Clear path · no intervention' :
+      f.mission === 'truly_full_wait_next' ? (f.telemetry.boarded_first_car ? 'First car' : 'Boarded the next car') :
+      f.mission === 'skip_empty_lobby' ? 'Empty lobby · pickup cancelled' : useVision.getState().showcase ?
+      count('boarded') + (count('boarded') === 1 ? ' rider boarded · ' : ' riders boarded · ') + count('exited') + ' exited' + (count('blocked') ? ' · ' + count('blocked') + ' blocked' : '') :
       f.telemetry.boarded_first_car ? 'Boarded the first car' : 'Boarded the next car';
-    const outcomes = f.telemetry.events.map(e => {
+    const choices = (f.decisions ?? []).map(d => {
+      const jev = d.jevDecision;
+      return d.headline + (jev ? ' · JEV ' + (jev.jevScore >= 0 ? '+' : '') + jev.jevScore + ' → ' + jev.recommendation : ' · skipped') + '.';
+    });
+    const outcomes = [...choices, ...f.telemetry.events.map(e => {
       const rider = e.kind === 'comfort' ? 'rider' : e.kind + ' rider';
       return 'F' + e.floor + ' · ' + rider + ' ' + (e.result === 'blocked' ? 'could not pass' : e.result) + '.';
-    }).join(' ');
+    })].join(' ');
     const summary = ('Riders moved ' + total + ' cm in total to make room. ' + outcomes).trim();
     const base = { headline, summary, space_score: get().spaceScore, is_sample: false,
       baseline_delta_spacing_cm: 0, baseline_delta_boarding_pct: 0, shift_cm: total };
     set({ debrief: base });
     live.report().then(result => {
       if (!result || token !== runToken) return;
-      set({ debrief: { ...base, summary: (result.text + ' ' + outcomes).trim(), provider: result.provider } });
+      set({ debrief: { ...base, summary: (outcomes + ' ' + result.text).trim(), provider: result.provider } });
     }).catch(() => { /* Retain measured trip data if the optional text endpoint is down. */ });
   };
 
@@ -572,6 +591,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       exits_unblocked: finalState.exitsUnblocked,
       total_exits: finalState.totalExits,
       skipped_cars: finalState.skippedCars,
+      skipped_stops: finalState.skippedStops,
+      time_saved_sec: finalState.timeSavedSec,
       space_score: finalState.spaceScore,
     };
 
@@ -592,12 +613,15 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     const state = get();
     const { inputMode } = useNetworkStore.getState();
 
-    // Clear expired operator toast / assist notice
+    // Clear expired operator toast / assist notice / bypass banner
     if (state.operatorToast && Date.now() > state.operatorToast.expiresAt) {
       set({ operatorToast: null });
     }
     if (state.assistNotice && Date.now() > state.assistNotice.expiresAt) {
       set({ assistNotice: null });
+    }
+    if (state.activeBypassEvent && Date.now() > state.activeBypassEvent.expiresAt) {
+      set({ activeBypassEvent: null });
     }
 
     const prevElapsed = simElapsedAcc;
@@ -880,10 +904,76 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       const nextVisFloor = Math.max(state.targetFloor, state.elevatorVisualFloor - clampedDt * 0.55);
       const discreteFloor = Math.max(state.targetFloor, Math.ceil(nextVisFloor - 0.15));
 
+      let nextRiders = steeredRiders;
+      let nextExtLobbyState = state.externalLobbyState;
+
+      // S2.2 External Lobby Camera: spawn & animate hallway caller walking away before arrival
+      const emptyLobbyStop = state.scenario.mid_ride_stops.find(
+        (st) =>
+          st.kind === 'skip_empty_lobby' &&
+          !state.completedStopFloors.includes(st.floor),
+      );
+      if (emptyLobbyStop) {
+        const phantomId = `phantom_caller_${emptyLobbyStop.floor}`;
+        const hasPhantom = nextRiders.some((r) => r.id === phantomId);
+        if (nextVisFloor <= emptyLobbyStop.floor + 2.35 && nextVisFloor > emptyLobbyStop.floor + 1.45) {
+          if (!hasPhantom) {
+            nextRiders = [
+              ...nextRiders,
+              createNpcEntity({
+                prefix: phantomId,
+                archetype: 'commuter',
+                x_cm: doorCX,
+                y_cm: -76,
+                spec,
+                in_cabin: false,
+                dest_floor: 1,
+                label: 'Lobby Caller',
+              }),
+            ];
+            // Normalize exact id so we can update and clean up cleanly
+            nextRiders[nextRiders.length - 1] = {
+              ...nextRiders[nextRiders.length - 1],
+              id: phantomId,
+              yaw_rad: Math.PI,
+            };
+          }
+          if (nextExtLobbyState !== 'waiting') nextExtLobbyState = 'waiting';
+        } else if (nextVisFloor <= emptyLobbyStop.floor + 1.45 && hasPhantom) {
+          nextRiders = nextRiders.map((r) =>
+            r.id === phantomId
+              ? {
+                  ...r,
+                  target_x_cm: spec.width_cm + 118,
+                  target_y_cm: -108,
+                  label: 'Caller Leaving',
+                }
+              : r,
+          );
+        }
+      }
+
+      // Clean up departed phantom callers once elevator has safely passed that floor
+      if (
+        nextRiders.some(
+          (r) =>
+            r.id.startsWith('phantom_caller_') &&
+            nextVisFloor <= Number(r.id.replace('phantom_caller_', '')) - 0.85,
+        )
+      ) {
+        nextRiders = nextRiders.filter(
+          (r) =>
+            !r.id.startsWith('phantom_caller_') ||
+            nextVisFloor > Number(r.id.replace('phantom_caller_', '')) - 0.85,
+        );
+        if (nextExtLobbyState === 'departed_cancelled') nextExtLobbyState = 'idle';
+      }
+
       set({
         elevatorVisualFloor: nextVisFloor,
         currentFloor: discreteFloor,
-        riders: steeredRiders,
+        riders: nextRiders,
+        externalLobbyState: nextExtLobbyState,
         playerXcm: nextPX,
         playerYcm: nextPY,
         playerYawRad: nextYaw,
@@ -901,12 +991,74 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       );
 
       if (upcomingStop) {
+        const shouldSkip =
+          state.guidanceEnabled &&
+          upcomingStop.exiting_rider_ids.length === 0 &&
+          (upcomingStop.kind === 'skip_full' ||
+            upcomingStop.kind === 'skip_empty_lobby' ||
+            (upcomingStop.kind === 'jev_adaptive' &&
+              upcomingStop.jev_decision?.recommendation === 'skip'));
+
+        if (shouldSkip) {
+          soundEngine.playSoftShiftCue();
+          const savedSec = 12;
+          const kind: BypassEventBanner['kind'] =
+            upcomingStop.kind === 'skip_full'
+              ? 'skip_full'
+              : upcomingStop.kind === 'skip_empty_lobby'
+                ? 'skip_empty_lobby'
+                : 'jev_skip';
+          const headline =
+            kind === 'skip_full'
+              ? `F${String(upcomingStop.floor).padStart(2, '0')} SKIPPED · CAR FULL`
+              : kind === 'skip_empty_lobby'
+                ? `F${String(upcomingStop.floor).padStart(2, '0')} CANCELLED · LOBBY EMPTY`
+                : `F${String(upcomingStop.floor).padStart(2, '0')} JEV SKIPPED · DELAY > BENEFIT`;
+          const detail =
+            kind === 'skip_full'
+              ? 'Zero usable boarding pocket — onboard destinations preserved'
+              : kind === 'skip_empty_lobby'
+                ? 'External camera confirmed 0 riders waiting — skipped wasted stop'
+                : upcomingStop.jev_decision?.reason ?? 'Peak delay exceeded boarding gain';
+
+          set((s) => ({
+            completedStopFloors: [...s.completedStopFloors, upcomingStop.floor],
+            skippedStops: s.skippedStops + 1,
+            timeSavedSec: s.timeSavedSec + savedSec,
+            externalLobbyState:
+              upcomingStop.kind === 'skip_empty_lobby' ? 'departed_cancelled' : s.externalLobbyState,
+            activeBypassEvent: {
+              floor: upcomingStop.floor,
+              kind,
+              headline,
+              detail,
+              timeSavedSec: savedSec,
+              jevDecision: upcomingStop.jev_decision,
+              expiresAt: Date.now() + 5200,
+            },
+          }));
+          return;
+        }
+
         soundEngine.playSoftShiftCue();
         // Mark exiting riders
         const exitingSet = new Set(upcomingStop.exiting_rider_ids);
-        const markedRiders = steeredRiders.map((r) =>
+        const markedRiders = nextRiders.map((r) =>
           exitingSet.has(r.id) ? { ...r, exiting_now: true } : r,
         );
+
+        const jevStopBanner: BypassEventBanner | null =
+          upcomingStop.kind === 'jev_adaptive' && upcomingStop.jev_decision
+            ? {
+                floor: upcomingStop.floor,
+                kind: 'jev_stop',
+                headline: `F${String(upcomingStop.floor).padStart(2, '0')} JEV STOP · REALLOCATING`,
+                detail: upcomingStop.jev_decision.reason,
+                timeSavedSec: 0,
+                jevDecision: upcomingStop.jev_decision,
+                expiresAt: Date.now() + 6500,
+              }
+            : state.activeBypassEvent;
 
         set({
           phase: 'mid_ride_shift',
@@ -915,6 +1067,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           midShiftFollowed: false,
           preArrivalSec: upcomingStop.pre_arrival_sec,
           riders: markedRiders,
+          activeBypassEvent: jevStopBanner,
           totalExits: state.totalExits + upcomingStop.exiting_rider_ids.length,
         });
 
@@ -1328,6 +1481,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     activeStopEvent: null,
     completedStopFloors: [],
     midRideSubPhase: 'done',
+    activeBypassEvent: null,
+    externalLobbyState: 'idle',
 
     doorwayClearanceSamples: [],
     spacingSamples: [],
@@ -1336,6 +1491,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     exitsUnblocked: 0,
     totalExits: 0,
     skippedCars: 0,
+    skippedStops: 0,
+    timeSavedSec: 0,
     wheelchairBoarded: false,
     spaceScore: 92,
 
@@ -1520,10 +1677,31 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       if (token !== runToken) return;
 
       const s = get();
-      const spawnPos = createPlayerSpawn(scenario.lift_type);
+      const spec = getLiftSpec(scenario.lift_type);
+      const startsInCabin = Boolean(scenario.starts_in_cabin);
+      const spawnPos = startsInCabin
+        ? {
+            x_cm: scenario.player_spawn_cm?.[0] ?? Math.round(spec.width_cm * 0.5),
+            y_cm: scenario.player_spawn_cm?.[1] ?? Math.round(spec.depth_cm * 0.78),
+          }
+        : createPlayerSpawn(scenario.lift_type);
       const allRiders = [...scenario.initial_cabin_riders, ...scenario.lobby_companions];
       const reqType = personaToHallRequest(scenario.player_persona);
       const finishedUnattended = s.phase === 'debrief' && !s.humanInputThisRun;
+      const initialPressed = startsInCabin
+        ? Array.from(
+            new Set([
+              scenario.destination_floor,
+              ...scenario.mid_ride_stops
+                .filter((st) => st.exiting_rider_ids.length > 0)
+                .map((st) => st.floor),
+            ]),
+          )
+        : [];
+      const nextCamMode =
+        !isVrDeviceMode(s.deviceMode) && scenario.default_camera_mode
+          ? scenario.default_camera_mode
+          : s.cameraMode;
 
       simElapsedAcc = 0;
       phaseElapsedAcc = 0;
@@ -1535,20 +1713,21 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         liftType: scenario.lift_type,
         complianceRate: live ? scenario.recommended_compliance : s.complianceRate,
         guidanceFrame: live ? null : s.guidanceFrame,
-        phase: 'lobby',
+        cameraMode: nextCamMode,
+        phase: startsInCabin ? 'riding' : 'lobby',
         currentFloor: scenario.start_floor,
-        elevatorVisualFloor: scenario.start_floor + 1.5,
+        elevatorVisualFloor: startsInCabin ? scenario.start_floor : scenario.start_floor + 1.5,
         targetFloor: scenario.destination_floor,
-        pressedFloors: [],
+        pressedFloors: initialPressed,
         doorOpenProgress: 0,
         preArrivalSec: 0,
         phaseTimerSec: 0,
         playerPersona: scenario.player_persona,
         hallRequestSelected: reqType,
-        playerInCabin: false,
+        playerInCabin: startsInCabin,
         playerXcm: spawnPos.x_cm,
         playerYcm: spawnPos.y_cm,
-        playerYawRad: 0,
+        playerYawRad: startsInCabin ? Math.PI : 0,
         playerPitchRad: -0.04,
         snapTarget: null,
         snapQueue: [],
@@ -1557,13 +1736,17 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         activeStopEvent: null,
         completedStopFloors: [],
         midRideSubPhase: 'done',
+        activeBypassEvent: null,
+        externalLobbyState: 'idle',
         doorwayClearanceSamples: [],
         spacingSamples: [],
         maxShiftObserved: 0,
-        playerFollowedRing: false,
+        playerFollowedRing: startsInCabin,
         exitsUnblocked: 0,
         totalExits: 0,
         skippedCars: 0,
+        skippedStops: 0,
+        timeSavedSec: 0,
         wheelchairBoarded: false,
         spaceScore: 92,
         debrief: null,
@@ -1576,7 +1759,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         autoBoardTimerSec: null,
         autoBoardHeld: false,
         yawAutoAlignTarget: null,
-        attractMode: s.attractMode || finishedUnattended,
+        attractMode: !live && (s.attractMode || finishedUnattended),
         humanInputThisRun: false,
         idleSec: 0,
         assistKind: null,
@@ -1585,7 +1768,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         midShiftFollowed: false,
         lockedSpot: null,
         phaseElapsedSec: 0,
-        loopPhase: 'lobby',
+        loopPhase: startsInCabin ? 'riding' : 'lobby',
         runNumber: s.runNumber + 1,
         recentScenarioIds: [...s.recentScenarioIds, scenario.id].slice(-4),
         recentLiftTypes: [...s.recentLiftTypes, scenario.lift_type].slice(-4),
@@ -1594,6 +1777,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         ),
       });
 
+      if (live && startsInCabin) {
+        live.call(scenario.player_persona, s.guidanceEnabled, scenario.recommended_compliance);
+      }
       get().recomputeGuidance();
     },
 
@@ -1616,7 +1802,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       soundEngine.playButtonClick();
       const req = reqOverride ?? state.hallRequestSelected ?? personaToHallRequest(state.playerPersona);
       if (live) {
-        if (state.restartPending || useNetworkStore.getState().connectionStatus !== 'live_sim') return;
+        if (state.restartPending || useNetworkStore.getState().connectionStatus === 'disconnected') return;
         const playerPersona = useVision.getState().showcase ? 'commuter' : selectedPlayer(state.playerPersona, req);
         if (playerPersona === 'wheelchair' && state.liftType === 'compact') {
           state.showToast('A wheelchair needs a wider doorway. Choose a larger lift.');
@@ -2130,9 +2316,15 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         liftType: s.liftType,
         scenarioId: s.scenario.id,
         scenarioName: s.scenario.name,
+        milestoneTag: s.scenario.milestone_tag,
         phase: s.phase,
         phaseMode: s.guidanceFrame?.phase_mode ?? 'boarding',
         lobbyStatus: s.guidanceFrame?.lobby_status ?? 'CLEAR',
+        interventionMode: s.guidanceFrame?.intervention_mode ?? 'reallocate',
+        externalLobbyState: s.externalLobbyState,
+        activeBypassEvent: s.activeBypassEvent,
+        skippedStops: s.skippedStops,
+        timeSavedSec: s.timeSavedSec,
         preArrivalSec: Math.ceil(s.preArrivalSec),
         currentFloor: s.currentFloor,
         targetFloor: s.targetFloor,
@@ -2159,7 +2351,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           avg_spacing_cm: 65,
           exit_lane_clear: true,
         },
-        activeHint: s.operatorToast?.message ?? loopHint,
+        activeHint: s.operatorToast?.message ?? s.activeBypassEvent?.headline ?? loopHint,
       };
     },
 

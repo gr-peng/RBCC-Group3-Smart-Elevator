@@ -74,6 +74,11 @@ export const DeviceCard: React.FC<DeviceCardProps> = ({
           >
             {modeBadge}
           </span>
+          {telemetry.milestoneTag && (
+            <span className="border border-ink/40 bg-signal/65 px-1 py-0.5 font-mono text-[9px] font-bold text-ink">
+              {telemetry.milestoneTag}
+            </span>
+          )}
 
           {editingName ? (
             <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
@@ -173,17 +178,64 @@ export const DeviceCard: React.FC<DeviceCardProps> = ({
         )}
       </div>
 
+      {/* Live Milestone Decision / External Camera / Standby Strip */}
+      {telemetry.activeBypassEvent ? (
+        <div className="flex items-center justify-between gap-2 border-t border-ink bg-slatefloor px-2.5 py-1 font-mono text-[10px] text-concrete">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span
+              className={`shrink-0 px-1 py-0.5 text-[9px] font-bold ${
+                telemetry.activeBypassEvent.kind === 'jev_stop'
+                  ? 'bg-emerald-400 text-ink'
+                  : 'bg-signal text-ink'
+              }`}
+            >
+              {telemetry.activeBypassEvent.kind === 'jev_stop'
+                ? 'JEV STOP'
+                : telemetry.activeBypassEvent.kind === 'jev_skip'
+                  ? 'JEV SKIP'
+                  : telemetry.activeBypassEvent.kind === 'skip_empty_lobby'
+                    ? 'EXT CANCEL'
+                    : 'FULL SKIP'}
+            </span>
+            <span className="truncate font-bold text-signal">
+              {telemetry.activeBypassEvent.headline}
+            </span>
+          </div>
+          <span className="shrink-0 font-bold text-emerald-300">
+            {telemetry.activeBypassEvent.jevDecision
+              ? `JEV ${telemetry.activeBypassEvent.jevDecision.jevScore >= 0 ? '+' : ''}${telemetry.activeBypassEvent.jevDecision.jevScore}`
+              : `+${telemetry.activeBypassEvent.timeSavedSec}s`}
+          </span>
+        </div>
+      ) : telemetry.externalLobbyState === 'waiting' ? (
+        <div className="flex items-center justify-between gap-2 border-t border-ink bg-amber-950 px-2.5 py-1 font-mono text-[10px] text-amber-200">
+          <span className="font-bold text-amber-300">EXT CAM</span>
+          <span className="truncate">Scanning waiting caller ahead of stop…</span>
+        </div>
+      ) : telemetry.scenarioId === 's1_no_intervention' &&
+        telemetry.interventionMode === 'standby_no_intervention' ? (
+        <div className="flex items-center justify-between gap-2 border-t border-ink bg-emerald-950 px-2.5 py-1 font-mono text-[10px] text-emerald-200">
+          <span className="font-bold text-emerald-300">PATH CLEAR</span>
+          <span className="truncate">Standby · No intervention needed</span>
+        </div>
+      ) : null}
+
       {/* Telemetry Summary Strip */}
       <div className="flex items-center justify-between border-t border-ink/20 px-2.5 py-1.5 text-[11px]">
         <div className="min-w-0 truncate">
           <span className="font-bold uppercase">{telemetry.liftType}</span> ·{' '}
-          <span className="text-ink/75">{telemetry.playerPersona.replace('_', '+')}</span>
+          <span className="text-ink/75">{telemetry.playerPersona.replace('_', '+')}</span> ·{' '}
+          <span className="font-mono text-[10px] font-bold text-ink/80">
+            {telemetry.metrics.occupancy_pct}% occ
+          </span>
           <div className="truncate font-mono text-[10px] text-ink/60">{telemetry.scenarioName}</div>
         </div>
         <div className="ml-2 shrink-0 text-right font-mono">
           <div className="text-xs font-bold">SC {telemetry.spaceScore}</div>
           <div className="text-[10px] text-ink/60">
-            {Math.round(telemetry.complianceRate * 100)}% cmp
+            {(telemetry.skippedStops ?? 0) > 0
+              ? `SKIP ${telemetry.skippedStops} (+${telemetry.timeSavedSec ?? 0}s)`
+              : `${Math.round(telemetry.complianceRate * 100)}% cmp`}
           </div>
         </div>
       </div>

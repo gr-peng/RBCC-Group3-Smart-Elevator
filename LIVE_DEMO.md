@@ -53,7 +53,7 @@ python tests/live_browser.py
 
 浏览器脚本会启动 WebGL，点击或轻触游戏页的真实控件，核对上下行消息、首车结果、抵达楼层及复盘。测试覆盖桌面有引导、桌面无引导和手机页面的触控模式。它不验证真实头显、手机陀螺仪或多人同时乘坐同一轿厢。
 
-## Colab 上的 Qwen 行李演示
+## Colab 上的三个里程碑
 
 先在已有笔记本里跑完模型预热，确认 8000 端口的 /health 显示 qwen_state 为 ready。将本仓库的这一版放入同一运行时，在 web 下运行 npm ci --ignore-scripts 和 npm run build，在 backend 下另起进程运行 `python -m uvicorn colab_game:app --host 127.0.0.1 --port 8765`。原模型进程保持不动。在 Colab 单元格里运行以下代码，点击输出的链接。
 
@@ -64,11 +64,27 @@ output.serve_kernel_port_as_window(8765, anchor_text="Play Space Matters")
 
 网页通过 Colab 的临时窗口访问本机服务。该窗口使用 HTTPS 批量传输帧，8765 负责新版仿真，复用 WebSocket 版本的 Room，8000 只需保留已预热的模型服务和目录接口。未连接外部隧道，关停运行时会让体验链接失效。该入口只提供游戏和推理，跨设备管理看板仍使用 Vite 启动方式。
 
-默认使用第 4 个场景的固定演示路线，种子 42、大轿厢、普通乘客、全员配合。桌面打开 Cutaway，保持 Guidance 开启。到 7 楼后需要手动让位。
+默认从 S1 开始。用右上角的 **MILESTONES** 或结算页的按钮切换。第一个场景、通道畅通和等待下一趟需要按 E 呼梯，其余三个从轿厢内自动发车。测试时保留 Guidance ON。可在 Colab 游戏根地址后加以下参数。
+
+| 入口 | 参数 | 预期表现 |
+| --- | --- | --- |
+| S1 Make room | `?mission=s1` | 10 楼先有乘客退让。玩家入门 35 cm 后停住，8 楼按 E 左移 45 cm，其他乘客后退，轮椅上车 |
+| S1 Clear path | `?mission=clear` | 通道畅通，保留进门路线，地面不投影让位圈 |
+| S2.1 Full car | `?mission=s2` | 求解器检查 8 楼无上客空间，保持关门。5 楼开门让原有乘客下车 |
+| S2.1 Wait for next | `?mission=wait` | 在厅外等待满载电梯离开，倒计时结束再搭下一趟 |
+| S2.2 Caller leaves | `?mission=empty` | 模拟候梯人离开 8 楼等候区，取消该层上客请求 |
+| S3 JEV decisions | `?mission=s3` | 8 楼评估行李乘客，5 楼评估轮椅乘客。展示两次分数、跳停和实际让位 |
+| F7 Suitcase demo | `?case=4` | 保留原版行李乘客和婴儿车的双向换乘 |
+
+后端通过 `mission` 选择预设，使用与 WebSocket 相同的求解器。S1 的行李占位和 S3 的行李余量可用 Qwen3-VL 道具识别结果。S3 沿用团队的 JEV 评分公式，使用模拟负载 76% 和 74%、设定的需求权重、流量与实际车内人数。行李可用宽度取 58 cm 减视觉余量。雷达显示的 OCC 来自几何占地。每次跳停估算节省 12 秒。以上数值均用于演示。厅外状态来自仿真。
+
+## 可选的 F7 行李对照
+
+使用第 4 个场景的固定演示路线，种子 42、大轿厢、普通乘客、全员配合。桌面打开 Cutaway，保持 Guidance 开启。到 7 楼后需要手动让位。
 
 1. 点击 Start demo ride 或按 E，玩家进门后停在门内 35 cm。保持 Guidance 开启，等待 7 楼出现 Step left 50 cm。门外的行李乘客会一直等到玩家响应。按 E、点黄色按钮或点地面的黄色圈即可让位。4 楼行李乘客先出，推婴儿车的乘客再进。
 2. 左上角 2D Cabin Radar 复用 /admin 里的轿厢图。黄色点是玩家，空心圈和箭头标出下一步。站位来自仿真。Qwen3-VL 识别的是游戏预先提交的道具图，面板显示真实接口的物品标签和耗时。模型不可用时显示 VISION OFF。
 3. 选 Replay setup 重开。保持 Guidance 开启，关闭左侧 Vision buffer 作为对照。两组都要由玩家侧移 50 cm。识别为 Suitcase 且启用余量时，规则增加 10 cm 占位，通道从 75 cm 调至 80 cm，右侧 NPC 在 7 楼多挪 10 cm。关闭余量时这一步推迟到 4 楼。两种方案的几何对照从同一帧计算，不能据此推算真实安全距离。完全关闭 Guidance 则玩家停在原位，两名新乘客均无法上车。
-4. 触控页可展开左上角的雷达，双目 VR 保留原有视野。旧版标准轿厢演示可用 `?showcase=0` 打开。
+4. 触控页可展开左上角的雷达，双目 VR 保留原有视野。旧版标准轿厢演示可用 `?case=4&showcase=0` 打开。
 
 在两个服务启动时运行 `python tests/test_colab_bridge.py` 检查 HTTP 帧、进出次序和终点。该脚本独立检验 0 和 10 cm 两组几何输入，真实模型来源须另外核对响应中的 provider。普通 Vite 游戏也可访问 `/?backend=live&ai=1&case=4&view=cutaway&assist=0&loop=0`。

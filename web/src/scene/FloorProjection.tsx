@@ -21,6 +21,7 @@ interface FloorProjectionProps {
   exitCorridorPoly?: [number, number][];
   privacyBlobGrid?: number[][] | null;
   cameraMode: CameraMode;
+  standbyQuiet?: boolean;
   onClickSpot?: () => void;
 }
 
@@ -248,6 +249,7 @@ export const FloorProjection: React.FC<FloorProjectionProps> = React.memo(({
   exitCorridorPoly,
   privacyBlobGrid,
   cameraMode,
+  standbyQuiet = false,
   onClickSpot,
 }) => {
   const fullBarMatRef = useRef<THREE.MeshBasicMaterial>(null);
@@ -406,7 +408,7 @@ export const FloorProjection: React.FC<FloorProjectionProps> = React.memo(({
         </mesh>
       )}
 
-      {guidanceEnabled && (
+      {guidanceEnabled && !standbyQuiet && (
         <>
           {/* Continuous Clear Entry Corridor Wash + Subtle Architectural Edge Border Lines */}
           {entryCorridorGeo && lobbyStatus !== 'FULL' && (

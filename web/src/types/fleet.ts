@@ -1,8 +1,12 @@
 import type {
+  BypassEventBanner,
+  ExternalLobbyState,
   GuidanceMetrics,
   InputMode,
+  InterventionMode,
   LiftClassId,
   LobbyStatus,
+  MilestoneTag,
   PlayerPersona,
   RiderArchetype,
   RiderEntity,
@@ -45,9 +49,15 @@ export interface DeviceTelemetry {
   liftType: LiftClassId;
   scenarioId: ScenarioId;
   scenarioName: string;
+  milestoneTag?: MilestoneTag;
   phase: GamePhase;
   phaseMode: SolverPhaseMode;
   lobbyStatus: LobbyStatus;
+  interventionMode?: InterventionMode;
+  externalLobbyState?: ExternalLobbyState;
+  activeBypassEvent?: BypassEventBanner | null;
+  skippedStops?: number;
+  timeSavedSec?: number;
   preArrivalSec: number;
   currentFloor: number;
   targetFloor: number;

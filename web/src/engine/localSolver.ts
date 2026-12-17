@@ -5,6 +5,7 @@ import {
   type HallRequestType,
   type IncomingSpot,
   type InputMode,
+  type InterventionMode,
   type LobbyStatus,
   type RiderArchetype,
   type RiderEntity,
@@ -486,6 +487,10 @@ export function solveCabinGuidance(input: SolverInput): GuidanceFrame {
       lift_type: spec.id,
       phase_mode: phaseMode,
       lobby_status: status,
+      intervention_mode:
+        !exitBlocked && status === 'CLEAR' && baseBFS.maxThresholdClearanceCm >= reqLane + 8
+          ? 'standby_no_intervention'
+          : 'reallocate',
       pre_arrival_sec: input.preArrivalSec ?? 0,
       riders: input.riders,
       shift_assignments: [],
@@ -786,6 +791,14 @@ export function solveCabinGuidance(input: SolverInput): GuidanceFrame {
     ? buildCorridorPolygon(spec, deepestExitRider.x_cm, deepestExitRider.y_cm, 62)
     : undefined;
 
+  const interventionMode: InterventionMode =
+    shiftAssignments.length === 0 &&
+    !exitBlocked &&
+    lobbyStatus === 'CLEAR' &&
+    postBFS.maxThresholdClearanceCm >= reqLane + 8
+      ? 'standby_no_intervention'
+      : 'reallocate';
+
   const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
   return {
     event: 'guidance_frame',
@@ -795,6 +808,7 @@ export function solveCabinGuidance(input: SolverInput): GuidanceFrame {
     lift_type: spec.id,
     phase_mode: phaseMode,
     lobby_status: lobbyStatus,
+    intervention_mode: interventionMode,
     pre_arrival_sec: input.preArrivalSec ?? 0,
     riders: input.riders,
     shift_assignments: shiftAssignments,

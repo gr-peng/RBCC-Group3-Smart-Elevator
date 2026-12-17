@@ -12,11 +12,19 @@ export function livePatch(s: Game, f: Frame): Partial<Game> {
     f.phase === 'arrived' ? 'debrief' :
     f.phase === 'wait_next' ? 'wait_next' :
     f.phase === 'pre_arrival' ? 'pre_arrival' : 'doors_open';
-  const activeStopEvent = stop ? s.scenario.mid_ride_stops.find(ev => ev.floor === f.floor) ?? null : null;
+  const decisions = f.decisions ?? [];
+  const decision = decisions.find(d => d.floor === f.floor);
+  const skips = decisions.filter(d => d.kind !== 'jev_stop');
+  const current = stop ? s.scenario.mid_ride_stops.find(ev => ev.floor === f.floor) ?? null : null;
+  const activeStopEvent = current && decision?.jevDecision ? { ...current, jev_decision: decision.jevDecision } : current;
   const score = f.metrics.doorway_clear === null ? s.spaceScore : Math.min(99, Math.round(
     (f.metrics.doorway_clear ? 40 : 12) + Math.max(8, Math.min(35, f.metrics.avg_spacing_cm * 35 / 72)) +
     (f.guidance_enabled ? 15 : 0) + (me && s.playerFollowedRing ? 10 : 4)));
   const patch: Partial<Game> = {
+    activeBypassEvent: decision ? { ...decision, expiresAt: Date.now() + 4500 } : null,
+    externalLobbyState: f.external_lobby ?? 'idle', skippedStops: skips.length,
+    timeSavedSec: skips.reduce((sum, d) => sum + d.timeSavedSec, 0),
+    totalExits: s.scenario.mid_ride_stops.reduce((n, st) => n + st.exiting_rider_ids.length, 0),
     phase, activeStopEvent, currentFloor: f.floor, elevatorVisualFloor: f.floor,
     preArrivalSec: f.pre_arrival_sec || f.wait_next_sec, riders: frame.riders, guidanceFrame: frame,
     midRideSubPhase: !stop ? 'done' : f.phase === 'pre_arrival' ? 'approaching' :
@@ -26,7 +34,7 @@ export function livePatch(s: Game, f: Frame): Partial<Game> {
     maxShiftObserved: Math.max(s.maxShiftObserved, ...f.shift_assignments.map(a => a.shift_cm)),
     skippedCars: f.phase === 'wait_next' ? 1 : s.skippedCars,
     spaceScore: score, playerInCabin: !!me,
-    completedStopFloors: [...new Set(f.telemetry.events.map(ev => ev.floor))],
+    completedStopFloors: [...new Set([...skips.map(d => d.floor), ...f.telemetry.events.map(ev => ev.floor)])],
     wheelchairBoarded: f.telemetry.events.some(e => e.kind === 'wheelchair' && e.result === 'boarded'),
     exitsUnblocked: f.telemetry.events.filter(e => e.result === 'exited').length,
   };

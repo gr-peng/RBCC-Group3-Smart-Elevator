@@ -1,3 +1,4 @@
+import { MissionMenu } from './MissionMenu';
 import { LaneComparison } from './VisionPanel';
 import { useVision } from '../services/backend/notebook';
 import { useNetworkStore } from '../store/useNetworkStore';
@@ -47,6 +48,8 @@ export const DebriefModal: React.FC<DebriefModalProps> = ({ onClose }) => {
   const restartTotalSec = useGameStore((s) => s.restartTotalSec);
   const autoRestartPaused = useGameStore((s) => s.autoRestartPaused);
   const loopHeld = useGameStore((s) => s.loopHeld);
+  const skippedStops = useGameStore((s) => s.skippedStops);
+  const timeSavedSec = useGameStore((s) => s.timeSavedSec);
 
   const restartNow = useGameStore((s) => s.restartNow);
   const toggleAutoRestartPause = useGameStore((s) => s.toggleAutoRestartPause);
@@ -228,6 +231,27 @@ export const DebriefModal: React.FC<DebriefModalProps> = ({ onClose }) => {
                   </div>
                 </div>
               </div>
+
+              {skippedStops > 0 && (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="border border-ink bg-signal/25 p-2.5">
+                    <div className="font-mono text-[10px] font-bold text-ink/65">
+                      UNNECESSARY STOPS SKIPPED
+                    </div>
+                    <div className="mt-1 font-mono text-[14px] font-bold tabular-nums">
+                      {skippedStops} stop{skippedStops > 1 ? 's' : ''}
+                    </div>
+                  </div>
+                  <div className="border border-ink bg-signal/25 p-2.5">
+                    <div className="font-mono text-[10px] font-bold text-ink/65">
+                      EST. TIME SAVED
+                    </div>
+                    <div className="mt-1 font-mono text-[14px] font-bold tabular-nums">
+                      ~{timeSavedSec}s
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-3.5">
@@ -320,6 +344,7 @@ export const DebriefModal: React.FC<DebriefModalProps> = ({ onClose }) => {
             </div>
           )}
 
+          {live && <MissionMenu inline />}
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
             <div className="font-mono text-[12px] text-ink/75 tabular-nums">
               {!autoLoopEnabled

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import type { GuidanceFrame as Frame } from '../../../../shared/v1';
-import { cases, guidance, scenarioBody, selectedPlayer } from './liveContract';
+import { cases, guidance, missions, scenarioBody, scenarioConfig, selectedPlayer, type Preset } from './liveContract';
 
 const fixture = JSON.parse(readFileSync(new URL('../../../../shared/doorway.json', import.meta.url), 'utf8'));
 const [moving, open] = fixture.server as Frame[];
@@ -32,6 +32,19 @@ describe('FastAPI v1 → Space Matters', () => {
     expect(selectedPlayer('commuter', 'wheelchair')).toBe('wheelchair');
     expect(scenarioBody({ persona: 'parent_child', scenarioId: 'family_stroller' }, 42))
       .toMatchObject({ persona: 'family', scenario_id: 7, seed: 42 });
+  });
+
+  it('preserves the six live mission ids even with reused v1 case numbers', () => {
+    expect(new Set(missions.map(m => m.id)).size).toBe(6);
+    for (const m of missions) {
+      const config = scenarioConfig({
+        mission: m.id, milestone_tag: m.tag, scenario_id: 1, riders: [], persona: 'comfort',
+        stops: [], hall_request: open, spawn: [140, 180],
+      } as unknown as Preset);
+      expect(config).toMatchObject({ id: m.id, milestone_tag: m.tag, starts_in_cabin: true, player_spawn_cm: [140, 180] });
+    }
+    expect(guidance({ ...open, intervention_mode: 'standby_no_intervention' }).intervention_mode)
+      .toBe('standby_no_intervention');
   });
 
   it('translates all ten cases and only emits server scenario fields', () => {
