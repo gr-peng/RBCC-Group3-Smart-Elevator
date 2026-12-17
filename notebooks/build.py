@@ -31,7 +31,7 @@ blob = buf.getvalue()
 cell("markdown", """
 # Space Matters | Simulation backend v1
 
-**RBCC Group 3** · Run all cells in order. A CPU is enough for the rules and WebSocket demo. If a GPU is already assigned, the last section can also load Qwen3-VL-2B-Instruct. No training, camera, credentials or public URL are required.
+**RBCC Group 3** · Run all cells in order. This notebook requests a T4 GPU for Qwen3-VL-2B-Instruct. To conserve GPU credits, select a CPU runtime for the rules and WebSocket demo. No training, camera, credentials or public URL are required.
 
 The backend moves NPCs. The game supplies player poses. The demonstration follows a commuter as a doorway clears, then checks a wheelchair pickup and a two-way exchange through the automated tests. This notebook includes the source so it also works with a private GitHub repository.
 """)
@@ -52,7 +52,10 @@ assert hashlib.sha256(bundle).hexdigest() == "__DIGEST__"
 with zipfile.ZipFile(io.BytesIO(bundle)) as archive:
     archive.extractall(ROOT)
 def run_python(*args):
-    subprocess.run([sys.executable,*args],cwd=BACKEND,check=True)
+    process = subprocess.run([sys.executable,*args],cwd=BACKEND,text=True,capture_output=True)
+    if "pip" not in args or process.returncode:
+        print((process.stdout+process.stderr)[-3200:])
+    process.check_returncode()
 run_python("-m","pip","install","-q","-r","requirements.txt")
 print("Project",ROOT)
 print("Source",sorted(p.name for p in BACKEND.glob("*.py")))
@@ -158,10 +161,33 @@ if USE_QWEN and available and answer.get("fallback_reason") in ("timeout","busy"
         state=httpx.get(BASE+"/health",trust_env=False).json()["qwen_state"]
         if state in ("ready","failed"):
             break
-    answer=post("/api/ai/triage-object",prop)
+    for _ in range(30):
+        answer=post("/api/ai/triage-object",prop)
+        if answer.get("fallback_reason") != "busy":
+            break
+        time.sleep(1)
 print(answer)
 print("Use this clearance in a luggage hall_request",answer["extra_clearance_cm"])
 print("API health",httpx.get(BASE+"/health",trust_env=False).json())
+''')
+cell("code",'''
+#@title 8 · Check warm inference on three samples
+def query_warm(route, data):
+    for _ in range(30):
+        t0 = time.perf_counter()
+        result = post(route, data)
+        if result.get("fallback_reason") != "busy":
+            break
+        time.sleep(1)
+    print(route, result["provider"], round(time.perf_counter()-t0, 2), "s")
+    return result
+
+answer = query_warm("/api/ai/triage-object", prop)
+print(answer)
+story = query_warm("/api/ai/scenario", dict(scenario_id=2, seed=42, floor=10))
+print(story["story"])
+print("Example debrief with synthetic telemetry")
+print(query_warm("/api/ai/debrief", dict(avg_spacing_cm=76, doorway_clear_pct=90, boarded_first_car=True)))
 ''')
 cell("markdown", """
 ### Connecting the game
@@ -169,5 +195,5 @@ cell("markdown", """
 The server stays on the kernel loopback interface until the runtime stops. A phone or another laptop cannot use that same localhost address. For VR integration, run the same backend next to Vite or use a secured proxy. Read the generated shared/contract.md and web/src/types/contract.ts in the project folder. To stop the server manually, execute `space_server.terminate()`. Save any new experiment results before disconnecting.
 """)
 book = dict(nbformat=4,nbformat_minor=5,metadata={"kernelspec":{"name":"python3","display_name":"Python 3","language":"python"},
-      "colab":{"name":"Space_Matters_Backend_v1.ipynb","provenance":[]}},cells=cells)
+      "accelerator":"GPU","colab":{"gpuType":"T4","name":"Space_Matters_Backend_v1.ipynb","provenance":[]}},cells=cells)
 (ROOT/"notebooks/Space_Matters_Backend_v1.ipynb").write_text(json.dumps(book,indent=1,ensure_ascii=False)+"\n")

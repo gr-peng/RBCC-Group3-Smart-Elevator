@@ -6,6 +6,7 @@ import io
 import json
 import logging
 import os
+import re
 from typing import Literal
 from PIL import Image
 from pydantic import Field
@@ -21,7 +22,7 @@ class Item(Strict):
 
 
 class Caption(Strict):
-    text: str = Field(min_length=4, max_length=140, pattern=r"^[A-Za-z ,'-]+$")
+    text: str = Field(min_length=4, max_length=140, pattern=r"^[A-Za-z0-9 ,'-]+$")
 
 
 def sprite(data):
@@ -80,7 +81,9 @@ class LocalQwen:
             if not done:
                 return None,"timeout"
             result = done.pop().result()
-            return schema.model_validate_json(result),None
+            fence = re.fullmatch(r"```(?:json)?\s*(\{.*\})\s*```", result, re.I | re.S)
+            payload = fence.group(1) if fence else result
+            return schema.model_validate_json(payload),None
         except (ValueError,TypeError):
             return None,"invalid_output"
         except Exception as exc:
@@ -104,6 +107,8 @@ async def make_scenario(req):
     result,reason = await qwen.ask(Caption,
         'Write a short campus elevator scene title in English letters and spaces only. '
         'Return JSON only like {"text":"A busy morning at the library"}. Context '+json.dumps(context))
+    if result and any(n != str(s["floor"]) for n in re.findall(r"\d+",result.text)):
+        result,reason = None,"ungrounded_floor"
     s["story"] = result.text if result else f'{s["title"]} on floor {s["floor"]}'
     s["control_config"] = dict(event="control_config",input_mode="sim",compliance_rate=req.compliance_rate)
     return {**s,**provenance(reason)}

@@ -188,6 +188,19 @@ class Api(unittest.TestCase):
         with patch.object(qwen,"enabled",True),patch.object(qwen,"generate",return_value="unsafe text"):
             self.assertEqual(post().json()["fallback_reason"],"invalid_output")
 
+    def test_qwen_colab_formats(self):
+        data = dict(scenario_id=2,seed=42,floor=10)
+        with patch.object(qwen,"enabled",True),patch.object(qwen,"generate",return_value='{"text":"Comfort on the 10th floor"}'):
+            self.assertEqual(self.client.post("/api/ai/scenario",json=data).json()["provider"],"qwen")
+            data["floor"] = 11
+            self.assertEqual(self.client.post("/api/ai/scenario",json=data).json()["fallback_reason"],"ungrounded_floor")
+        model = LocalQwen()
+        model.enabled = True
+        model.generate = lambda *args: '```json\n{"item":"suitcase"}\n```'
+        item,reason = asyncio.run(model.ask(Item,"test"))
+        self.assertIsNone(reason)
+        self.assertEqual(item.item, "suitcase")
+
     def test_timeout(self):
         model=LocalQwen()
         model.enabled=True
