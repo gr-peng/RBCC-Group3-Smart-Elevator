@@ -1,0 +1,3 @@
+# Colab GPU runtimes already include matching torch + torchvision.
+transformers>=4.57.1,<5
+accelerate>=1.1,<2
