@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { demoParams, isNotebook } from '../services/backend/notebook';
 import type { InputMode } from '../types/contract';
 import type { BackendAdapter, BackendConnectionStatus } from '../services/backend/BackendAdapter';
 import { MockBackendAdapter } from '../services/backend/mockBackendAdapter';
@@ -18,7 +19,7 @@ interface NetworkStoreState {
   setLastLatency: (ms: number) => void;
 }
 
-export const params = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
+export const params = demoParams;
 const enabled = params.get('backend') === 'live' && ['/', '/vr'].includes(window.location.pathname);
 
 export const useNetworkStore = create<NetworkStoreState>((set, get) => ({
@@ -35,6 +36,7 @@ export const useNetworkStore = create<NetworkStoreState>((set, get) => ({
   setPreferLiveBackend: (preferLive) => {
     const url = new URL(window.location.href);
     if (preferLive) url.searchParams.set('backend', 'live');
+    else if (isNotebook) url.searchParams.set('backend', 'local');
     else url.searchParams.delete('backend');
     window.location.assign(url);
   },

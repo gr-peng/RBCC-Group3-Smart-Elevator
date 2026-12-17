@@ -3,6 +3,8 @@ import type { GenerateScenarioOptions } from '../../engine/scenarioGenerator';
 import type { PlayerPersona } from '../../types/contract';
 import { persona, scenarioBody, scenarioConfig, type Preset } from './liveContract';
 
+import { aiDemo, isNotebook, inspectProp, NotebookChannel, useVision } from './notebook';
+
 type Status = 'connecting' | 'live_sim' | 'disconnected';
 
 async function post<T>(path: string, body: unknown, signal: AbortSignal): Promise<T> {
@@ -16,7 +18,7 @@ async function post<T>(path: string, body: unknown, signal: AbortSignal): Promis
 
 /** Exactly one WS room per ride. Old frames can never drive the next scenario. */
 export class LiveWebSocketAdapter {
-  private ws?: WebSocket;
+  private ws?: WebSocket | NotebookChannel;
   private fits?: Record<number, string[]>;
   allowed?: string[];
   private pending?: AbortController;
@@ -54,7 +56,7 @@ export class LiveWebSocketAdapter {
     const controller = this.pending = new AbortController();
     const id = 'sm-' + Array.from(crypto.getRandomValues(new Uint32Array(2)), x => x.toString(36)).join('-');
     this.status('connecting', id);
-    this.timer = window.setTimeout(() => this.fail('No scenario or session response'), 8000);
+    this.timer = window.setTimeout(() => this.fail('No scenario or session response'), aiDemo ? 85000 : 12000);
     try {
       if (!this.fits) {
         const response = await fetch('/api/catalog', { signal: controller.signal });
@@ -67,14 +69,16 @@ export class LiveWebSocketAdapter {
       if (body.scenario_id && body.lift_type && !this.fits[body.scenario_id]?.includes(body.lift_type)) {
         delete body.lift_type;
       }
+      if (aiDemo) await inspectProp(controller.signal);
+      if (controller.signal.aborted) return;
       const data = await post<Preset>('scenario', body, controller.signal);
       if (controller.signal.aborted) return;
       const config = scenarioConfig(data);
       this.preset = data;
       this.allowed = this.fits[data.scenario_id];
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const socket = this.ws = new WebSocket(protocol + '//' + location.host + '/ws/session/' + id);
-      socket.onmessage = evt => {
+      const socket = this.ws = isNotebook ? new NotebookChannel(id) : new WebSocket(protocol + '//' + location.host + '/ws/session/' + id);
+      socket.onmessage = (evt: { data: string }) => {
         if (this.ws !== socket) return;
         let msg: ServerEvent;
         try { msg = JSON.parse(evt.data); }
@@ -92,7 +96,7 @@ export class LiveWebSocketAdapter {
         }
         if (msg.seq <= this.lastSeq) return;
         window.clearTimeout(this.timer);
-        this.timer = window.setTimeout(() => this.fail('Session stopped sending frames'), 5000);
+        this.timer = window.setTimeout(() => this.fail('Session stopped sending frames'), isNotebook ? 75000 : 5000);
         if (this.lastSeq < 0) this.status('live_sim', id);
         this.lastSeq = msg.seq;
         if (msg.phase === 'idle') return;
@@ -130,7 +134,11 @@ export class LiveWebSocketAdapter {
   call(player: PlayerPersona, enabled: boolean, rate: number) {
     if (!this.preset) return false;
     this.send({ event: 'control_config', input_mode: 'sim', guidance_enabled: enabled, compliance_rate: rate });
-    return this.send({ ...this.preset.hall_request, request_type: persona(player) });
+    const { active, result } = useVision.getState();
+    const extra = aiDemo && active && player === 'luggage' && result?.provider === 'qwen'
+      ? result.extra_clearance_cm : 0;
+    useVision.setState({ applied: extra });
+    return this.send({ ...this.preset.hall_request, request_type: persona(player), extra_clearance_cm: extra });
   }
 
   async report() {

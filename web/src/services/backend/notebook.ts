@@ -1,0 +1,89 @@
+import { create } from 'zustand';
+import { suitcase } from './suitcase';
+
+export const isNotebook = typeof document !== 'undefined' && document.documentElement.dataset.colab === 'true';
+export const demoParams = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
+if (isNotebook) {
+  for (const [key, value] of Object.entries({
+    backend: 'live', ai: '1', case: '4', view: 'cutaway', loop: '0', assist: '0',
+  })) if (!demoParams.has(key)) demoParams.set(key, value);
+}
+export const aiDemo = demoParams.get('ai') === '1' && demoParams.get('backend') === 'live';
+
+type Result = { provider: string; object_label: string; extra_clearance_cm: number; fallback_reason?: string };
+type Vision = { result?: Result; active: boolean; applied: number; busy: boolean; elapsed: number; reason?: string };
+export const useVision = create<Vision>(() => ({ active: true, applied: 0, busy: false, elapsed: 0 }));
+
+export async function inspectProp(signal: AbortSignal) {
+  const started = performance.now();
+  useVision.setState({ busy: true, applied: 0, result: undefined, reason: undefined });
+  try {
+    const res = await fetch('/api/ai/triage-object', {
+      method: 'POST', headers: {'Content-Type':'application/json'}, signal,
+      body: JSON.stringify({ width_cm: 45, height_cm: 35, sprite_png_base64: suitcase }),
+    });
+    if (!res.ok) throw new Error('Vision request failed');
+    const result: Result = await res.json();
+    if (signal.aborted) return;
+    if (!result.object_label || !Number.isInteger(result.extra_clearance_cm) ||
+        result.extra_clearance_cm < 0 || result.extra_clearance_cm > 30) throw new Error('Invalid model result');
+    useVision.setState({ result, elapsed: (performance.now() - started) / 1000,
+      reason: result.provider === 'qwen' ? undefined : (result.fallback_reason || 'rules') });
+  } catch {
+    if (!signal.aborted) useVision.setState({ reason: 'vision unavailable' });
+  } finally {
+    if (!signal.aborted) useVision.setState({ busy: false });
+  }
+}
+
+// Colab window URLs support ordinary HTTPS. Keep one ordered stream and at most one
+// request in flight. The bridge forwards our events to the existing FastAPI socket.
+export class NotebookChannel {
+  readyState: number = 0;
+  onmessage?: (evt: { data: string }) => void;
+  onerror?: () => void;
+  onclose?: () => void;
+  private controller = new AbortController();
+  private queue: string[] = [];
+  private wake?: () => void;
+
+  constructor(private id: string) { void this.pump(); }
+  send(value: string) {
+    this.queue.push(value);
+    this.wake?.();
+  }
+  close() {
+    this.readyState = 3;
+    this.controller.abort();
+    this.wake?.();
+  }
+  private async pump() {
+    const signal = this.controller.signal;
+    try {
+      for (let n = 1; !signal.aborted; n++) {
+        const commands = this.queue.splice(0, 32).map(s => JSON.parse(s));
+        const body = JSON.stringify({ n, commands });
+        const res = await fetch('/api/play/' + this.id, {
+          method: 'POST', headers: { 'Content-Type':'application/json' }, body, signal,
+        });
+        if (!res.ok) throw new Error('Bridge HTTP ' + res.status);
+        const result = await res.json();
+        if (signal.aborted) return;
+        if (result.n !== n || !result.frames?.length) throw new Error('Missing frames');
+        this.readyState = 1;
+        for (const frame of result.frames) {
+          if (signal.aborted) return;
+          this.onmessage?.({ data: JSON.stringify(frame) });
+        }
+        const last = result.frames[result.frames.length - 1].phase;
+        if (!this.queue.length) await new Promise<void>(resolve => {
+          const timeout = window.setTimeout(resolve, ['idle', 'arrived', 'select_floor'].includes(last) ? 1350 : 70);
+          this.wake = () => { window.clearTimeout(timeout); resolve(); };
+        });
+        this.wake = undefined;
+      }
+    } catch {
+      if (!signal.aborted) this.onerror?.();
+    }
+  }
+}

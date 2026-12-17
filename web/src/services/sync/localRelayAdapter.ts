@@ -57,7 +57,7 @@ export class LocalRelayAdapter implements SessionSyncAdapter {
     }
 
     // 2. Connect cross-device Vite /ws/relay WebSocket
-    this.openWebSocket();
+    if (document.documentElement.dataset.colab !== 'true') this.openWebSocket();
   }
 
   private openWebSocket() {

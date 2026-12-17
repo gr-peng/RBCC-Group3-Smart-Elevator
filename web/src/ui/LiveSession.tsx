@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { aiDemo, isNotebook, useVision } from '../services/backend/notebook';
 import { cases } from '../services/backend/liveContract';
 import { useGameStore } from '../store/useGameStore';
 import { params, useNetworkStore } from '../store/useNetworkStore';
@@ -8,11 +9,15 @@ export function LiveSession({ children }: { children: React.ReactNode }) {
   const connectionStatus = useNetworkStore(s => s.connectionStatus);
   const problem = useNetworkStore(s => s.problem);
   const setPreferLiveBackend = useNetworkStore(s => s.setPreferLiveBackend);
+  const scanning = useVision(s => s.busy);
   const [ready, setReady] = useState(false);
   useEffect(() => {
     if (!live) return;
     const scenarioId = cases[Number(params.get('case')) - 1] ?? 'vienna_door_hog';
-    void useGameStore.getState().startNewRun({ scenarioId });
+    void useGameStore.getState().startNewRun({
+      scenarioId, ...(aiDemo && scenarioId === 'two_way_exchange' ?
+        { liftType: 'standard' as const, persona: 'luggage' as const } : {}),
+    });
     return () => live.disconnect();
   }, [live]);
   useEffect(() => {
@@ -26,9 +31,9 @@ export function LiveSession({ children }: { children: React.ReactNode }) {
       <div className="fixed inset-0 z-[120] grid place-items-center bg-concrete/95 p-4 text-ink">
         <section className="sm-surface max-w-sm p-5" role="status">
           <div className="mb-3 font-mono text-xs font-bold">SPACE MATTERS · FASTAPI</div>
-          <h1 className="text-xl font-bold">{failed ? 'Ride disconnected' : 'Connecting to the lift…'}</h1>
+          <h1 className="text-xl font-bold">{failed ? 'Ride disconnected' : scanning ? 'Inspecting the suitcase…' : 'Connecting to the lift…'}</h1>
           {failed && <>
-            <p className="my-3 text-sm">{problem}. Start the simulation server on port 8000 and retry, or play locally.</p>
+            <p className="my-3 text-sm">{problem}. {isNotebook ? 'Check that Colab is connected, then retry.' : 'Start the simulation server on port 8000 and retry, or play locally.'}</p>
             <div className="flex gap-2">
               <button className="sm-btn sm-action px-3 py-2" onClick={() => location.reload()}>Retry</button>
               <button className="sm-btn border border-ink px-3 py-2" onClick={() => setPreferLiveBackend(false)}>Play locally</button>

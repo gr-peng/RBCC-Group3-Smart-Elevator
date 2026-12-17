@@ -52,3 +52,18 @@ python tests/live_browser.py
 ```
 
 浏览器脚本会启动 WebGL，点击或轻触游戏页的真实控件，核对上下行消息、首车结果、抵达楼层及复盘。测试覆盖桌面有引导、桌面无引导和手机页面的触控模式。它不验证真实头显、手机陀螺仪或多人同时乘坐同一轿厢。
+
+## Colab 上的 Qwen 行李演示
+
+先在已有笔记本里跑完模型预热，确认 8000 端口的 /health 显示 qwen_state 为 ready。将本仓库的这一版放入同一运行时，在 web 下运行 npm ci --ignore-scripts 和 npm run build，在 backend 下另起进程运行 `python -m uvicorn colab_game:app --host 127.0.0.1 --port 8765`。原模型进程保持不动。在 Colab 单元格里运行以下代码，点击输出的链接。
+
+```python
+from google.colab import output
+output.serve_kernel_port_as_window(8765, anchor_text="Play Space Matters")
+```
+
+网页通过 Colab 的临时窗口访问本机服务。该窗口使用 HTTPS 批量传输帧，后端仍使用 /ws/session。未连接外部隧道，关停运行时会让体验链接失效。该入口只提供游戏和推理，跨设备管理看板仍使用 Vite 启动方式。
+
+默认演示使用第 4 个场景、标准轿厢、种子 42、行李乘客，关闭超时自动操作。在呼梯前用 Vision buffer 切换是否应用视觉结果。输入为笔记本中同一张 336 像素游戏道具图，无摄像头调用。Qwen3-VL 识别物品，服务端规则将类别映射为额外占位，几何求解器计算路线和移动。没有 Qwen 返回时面板明确显示停用，不会用兜底结果代替模型。不开启额外占位时，两名乘客各挪 35 cm，通道宽 75 cm。返回 Suitcase 对应 10 cm 额外占位，两人各挪 45 cm，通道宽 80 cm。该演示说明输入对规划的影响，不能证明某个距离是现实安全阈值。
+
+在两个服务启动时运行 `python tests/test_colab_bridge.py` 检查 HTTP 和本机 WebSocket 的数据往返。该脚本独立检验 0 和 10 cm 两组几何输入，真实模型来源须另外核对响应中的 provider。普通 Vite 游戏也可访问 `/?backend=live&ai=1&case=4&view=cutaway&assist=0&loop=0`。

@@ -1,3 +1,4 @@
+import { VisionPanel } from './VisionPanel';
 import { useNetworkStore } from '../store/useNetworkStore';
 import React, { useCallback, useState } from 'react';
 import {
@@ -455,6 +456,8 @@ export const DesktopHUD: React.FC = () => {
           {shift > 0 && <span className="border-l border-ink/30 pl-2">Shift target {Math.round(shift)} cm</span>}
         </div>
       )}
+
+      {live && <VisionPanel />}
 
       {/* Remote Operator Toast */}
       {operatorToast && (
