@@ -1,20 +1,47 @@
-# Plan 02 — Interactive 3D Elevator Game & Smartphone VR Web App (4-Day Sprint)
+# Plan 02 — Interactive 3D Elevator Game, Smartphone VR & Multi-Device Operator Dashboard
 
 **Project:** Space Matters — Smart Elevator Space Allocation (RBCC Group 3)  
-**Scope:** Browser-based interactive 3D elevator game (Desktop/Laptop) + mobile-first Smartphone Web App with Phone VR headset & Bluetooth VR controller support.  
+**Scope:** Browser-based interactive 3D elevator game (Desktop/Laptop), mobile-first Smartphone Web App with Phone VR headset & Bluetooth VR controller support (`/vr`), **multi-device live session sync + Backdoor Operator Dashboard (`/admin`)**, and clean **backend integration edges** with standalone sample data & browser-native spatial solver.  
 **Companion Plans:**
 - [01_backend_ai_plan.md](./01_backend_ai_plan.md) — Backend, CV, Spatial Solver & LLM Architecture
 - [03_integration_connection_plan.md](./03_integration_connection_plan.md) — 3D/VR ↔ Backend AI Integration & Networking
 
 ---
 
-## 1. Visual Direction & Architectural Feel
+## 1. Visual Direction, 3D Modeling Strategy & Three.js Asset Pipeline
 
 Keep the 3D world intentionally matched to your Neo-Brutalist Swiss deck palette (`#F2F1EC` warm concrete/off-white lobby, matte brushed steel & dark slate `#161616` elevator floor, pure `#000000` fixtures, and luminous **`#FAF089` butter-yellow floor projection cues**).
 
 Why this aesthetic wins twice:
-1. **Looks like an industrial design showcase** (architectural clarity — no uncanny-valley realistic human faces!).
-2. **Hits locked 60 FPS on smartphones inside VR goggles** because clean geometric architectural meshes + stylized capsule avatars use `<15,000` triangles total with zero expensive real-time shadow maps.
+1. **Looks like an industrial design showcase** (architectural maquette clarity — no uncanny-valley realistic human faces!).
+2. **Hits locked 60 FPS on smartphones inside VR goggles** because clean geometric architectural meshes + stylized articulated avatars use `<15,000` triangles total with zero expensive real-time shadow maps.
+
+### 1.1 How We Solve 3D Modeling in Three.js (Procedural CAD-First + Optional `.glb` Upgrade Slots)
+Instead of blocking the sprint on external Blender modeling or shipping heavy 20 MB `.glb` files over campus Wi-Fi, we use a **Hybrid Two-Tier Three.js Modeling Pipeline** (`three` + `@react-three/fiber` + `@react-three/drei`):
+
+1. **Tier 1 (Active Core) — Parametric Procedural 3D Modeling in Three.js (`1 unit = 1 meter`):**
+   - Every architectural element, hardware fixture, avatar, and prop is built parametrically in TypeScript using Three.js geometry primitives (`BoxGeometry`, `CylinderGeometry`, `CapsuleGeometry`, `SphereGeometry`, `TorusGeometry`, `RoundedBoxGeometry`, `TubeGeometry`, `ExtrudeGeometry`, `ShapeGeometry`) paired with procedural `CanvasTexture` PBR maps (brushed steel roughness/bump, micro-grain concrete, live E-Ink & LED matrix displays, Swiss pictograms) and custom GLSL floor-projection shaders.
+   - **Millimeter-Exact Solver Alignment:** Because models are generated directly in real metric meters, the `1.60 m × 1.40 m × 2.30 m` cabin, `0.90 m` doorway (`x ∈ [-0.45, +0.45]`), `0.75 m × 1.10 m` wheelchair chassis, button panel height (`0.95–1.45 m`), and eye heights (`1.62 m` standing vs. `1.15 m` wheelchair) match `localSolver.ts` and `Plan 03`'s `cmToThree()` coordinates with **zero scale or pivot mismatch**.
+2. **Tier 2 (Optional Drop-In Edge) — `.glb` / `.gltf` Asset Upgrade Slots (`ModelSlot.tsx`):**
+   - Every avatar and hero prop renders through a lightweight `ModelSlot` wrapper backed by a manifest (`src/scene/models/assetManifest.ts`).
+   - If the team later exports custom models from **Blender**, **Tripo3D/Meshy**, or CC0 libraries into `web/public/models/*.glb`, toggling an entry in the manifest loads it via `useGLTF` (with automatic bounding-box metric scaling, `y = 0` floor-pivot grounding, and Draco support) while seamlessly falling back to the procedural Three.js model whenever no `.glb` is present.
+
+### 1.2 Component-by-Component 3D Modeling Specification
+
+| 3D Asset Group | Module (`src/scene/models/`) | Exact Procedural Geometry & Materials | Detail & Animation Notes |
+| :--- | :--- | :--- | :--- |
+| **Elevator Cabin (`1.60 × 1.40 × 2.30 m`)** | `CabinArchitecture.tsx` | Brushed anodized steel panels (`metalness: 0.65`, `roughness: 0.35`, procedural horizontal grain `CanvasTexture`), `#161616` slate floor with `10 cm` `16 × 14` grid seams, black tubular steel handrail (`CylinderGeometry` + brackets at `y = 0.90 m`), recessed light cove ceiling, rear upper mirror strip (`roughness: 0.12`), bi-parting sliding doors (`0.90 m` clear opening), and centered **Ceiling ToF Sensor Puck**. | Front/ceiling walls automatically switch to translucent architectural wireframe/glass in `3/4 Cutaway` and `Overhead ToF` views so the audience sees inside unobstructed. |
+| **Multi-Floor Lobby (`Z > +0.70 m`)** | `LobbyArchitecture.tsx` | Warm `#F2F1EC` procedural concrete floor & walls, dark steel hoistway portal frame, bench/column accents, live stenciled Swiss **Floor Supergraphic** (`01`–`12`) and overhead LED direction transom via dynamic `CanvasTexture`. | Updates floor number and direction chevron (`▼`/`▲`) dynamically at every stop (`F12 → F1`). |
+| **Interactive Hardware Fixtures** | `HardwareFixtures.tsx` | **Lobby Hall Call Button** (`RoundedBoxGeometry` + `#FAF089` halo), **Anonymous 3-Icon Hall Pad** (angled black capacitive console with 3 raised backlit pictogram tiles), **Lobby E-Ink Strip** (matte zero-glare dynamic `CanvasTexture`), and **Interior COP (`F1–F12`, `Open`, `Close`)** at wheelchair-reachable height on the right front wall. | All interactive controls support desktop mouse raycast, keyboard `E`, Bluetooth VR trigger, touch tap, and `1.2 s` VR Gaze Dwell. |
+| **Everyday Commuter Avatar (`r = 25 cm`)** | `AvatarModels.tsx` | Multi-part articulated architectural silhouette (bevelled torso, shoulder yoke, minimalist sphere head with directional gaze visor notch, swinging arms & legs, optional `RoundedBoxGeometry` backpack, muted Swiss garment tones). | Smooth idle breathing, walking stride bob, yaw turn toward movement, and a distinct **phone-staring head-down pose** (holding a subtle glowing phone tile) for non-compliant stubborn NPCs! |
+| **Luggage & Fragile Architecture Model (`45 × 35 cm`)** | `PropModels.tsx` | **28" Hardshell Suitcase** (ribbed `RoundedBoxGeometry`, corner bumpers, dual telescopic chrome tubes, 4 caster wheels) AND **Fragile HKUST(GZ) Architectural Scale Model** (foamcore base tray with geometric white/balsa mini-towers, angled roofs, scale trees, and clear acrylic guard frame). | Visibly carried beside/in front of the rider; triggers the VLM `"Fragile Architectural Model (+20 cm)"` clearance tag. |
+| **Wheelchair & Seated Rider (`75 × 110 cm`)** | `WheelchairModel.tsx` | Two spoked rear drive wheels (`TorusGeometry` tires + push rims + spokes), front swivel casters, matte-black tubular frame, seat/backrest cushions, armrests, footrests, rear handles, and seated rider rig (`1.15 m` eye height). | Unmistakable silhouette across First-Person, 3/4 Cutaway, and Overhead ToF views; wheels rotate smoothly with travel speed. |
+| **Glowing `#FAF089` Floor Cues & Corridor** | `FloorProjection.tsx` | Custom GLSL `ShaderMaterial` + procedural `ShapeGeometry` (`y = 0.005 m`, `depthWrite: false`): concentric pulsing stand rings, rotating segmented `YOUR SPOT` halo + floor decal, animated scrolling step-shift chevrons (`30–50 cm`), and continuous clear entry lane wash. | Color-shifts cleanly between `CLEAR` (`#FAF089`), `SHIFTING` (pulsing warm amber), and `FULL` (caution hashed border). |
+
+### 1.3 Lighting, Materials & 60 FPS WebGL Performance Budget
+- **Zero-Network Studio Reflections:** Uses `@react-three/drei`'s `<Environment>` with procedural `<Lightformer>` strips (zero external `.hdr` fetches — works 100% offline!) plus balanced `hemisphereLight`, directional key light, and warm cabin ceiling light so brushed steel reads crisply.
+- **Zero Shadow-Map Overhead in VR:** Every avatar, suitcase, and wheelchair renders a grounded soft radial-gradient **contact shadow decal** (`CircleGeometry` + `CanvasTexture`) instead of expensive real-time PCF shadow maps.
+- **Strict Mobile Budget:** Total active scene stays between **`8,000 – 13,500` triangles** and **`<40` draw calls** via memoized shared geometries/materials, instanced buttons/louvers, proper `CanvasTexture` caching/disposal, and `dpr={[1, 1.5]}` clamping on mobile/VR.
 
 ---
 
@@ -106,75 +133,151 @@ Mobile VR Bluetooth controllers vary wildly in button mappings (generic ¥25 min
 
 ---
 
-## 4. Complete Frontend Tech Stack & Directory Structure
+## 4. Part 3 — Multi-Device Support & Backdoor Operator Dashboard (`/admin`)
+
+To support Demo Day booths, classroom user testing, and simultaneous multi-player playtesting across laptops, tablets, and smartphone VR headsets, the frontend includes a **real-time multi-device fleet layer** and a hidden **Backdoor Operator Dashboard (`/admin`)**.
+
+### 4.1 Zero-Backend Multi-Device Sync Architecture (With Clean Backend Edge)
+- **Built-in Vite WebSocket Relay (`vite-plugin-relay.ts` at `/ws/relay`):** Runs directly inside the Vite dev/preview server on the same port (`5173`), so any smartphone, tablet, or laptop on the same LAN or behind one `cloudflared` HTTPS tunnel connects automatically with zero CORS issues and zero Python backend required.
+- **Same-Browser Multi-Tab Fallback (`BroadcastChannel`):** Opening multiple tabs (`/` or `/vr`) alongside `/admin` on a single computer still syncs in real time even when served statically without a relay server.
+- **Clean Backend Integration Edge (`SessionSyncAdapter`):** All sync events (`device_hello`, `device_telemetry`, `device_preview`, `admin_command`, `fleet_snapshot`) use a strict TypeScript contract in `src/types/fleet.ts` that can point directly at FastAPI `/ws/relay` later with a one-line transport swap.
+
+### 4.2 Seeing Every Player's Gameplay & Live POV ("What They're Seeing")
+Every connected player (`/`, `/vr`) automatically registers with a unique `deviceId`, friendly label (e.g. `VR-01`, `DESK-02`), mode (`desktop-3d` / `mobile-touch` / `mobile-vr-stereo` / `mobile-webxr`), and streams two lightweight visual layers:
+1. **Live Grid Wall — Dual Preview Modes per Device Card:**
+   - **Live Screen POV Stream (`1–2 FPS`, `320×180` compressed JPEG, active only when an operator has `/admin` open):** Captures each player's actual WebGL viewport so operators see literally what is on every participant's screen without hurting their 60 FPS gameplay.
+   - **Real-Time 2D Cabin Floorplan Radar (`5–10 Hz`):** Renders each device's live `16 × 14` cabin state — player dot + directional FOV look cone, NPCs, bulky props, `#FAF089` stand rings, clear entry corridor, and doorway clearance.
+2. **Full-Screen 60 FPS Synchronized 3D Spectator Mirror (Click "Inspect POV"):**
+   - Opens an interactive 3D inspector inside `/admin` driven by the selected player's live coordinates, head look (`yaw_rad`, `pitch_rad`), eye height, doors, NPCs, and floor rings — letting operators toggle seamlessly between the player's **exact First-Person POV**, **3/4 Architectural Cutaway**, and **Overhead ToF Grid** at 60 FPS.
+
+### 4.3 Remote Fleet Management & Live Orchestration
+From `/admin` (accessible via `/admin` route or subtle `Shift+Alt+A` shortcut with optional Demo Day PIN lock), operators can control **any individual player** or **broadcast to all connected devices**:
+- **Scenario & Persona Push:** Force any of the 6 scenarios (*Empty*, *Vienna Door-Hog*, *Mid-Ride Wheelchair*, *Bulky Luggage/Model*, *Partial Compliance*, *Truly Full*), starting floor (`F8–F12`), persona (`Commuter` / `Luggage` / `Wheelchair`), or trigger a remote `"New Run"` reset (ideal when judges are already wearing Phone VR goggles).
+- **Live Guidance & Compliance Overrides:** Toggle `Guidance: ON / OFF` or slide `Compliance Rate (50%–100%)` mid-run so players feel the instant contrast between unguided door-hugging and Space Matters guidance.
+- **Real-Time Event / Obstacle Injection:** Trigger a mid-ride wheelchair pickup, inject a fragile architecture model, or drop a stubborn phone-staring NPC into an active cabin.
+- **Session Management & Operator Messaging:** Rename devices (e.g., `"Judge #1 Headset"`), pause/resume runs, switch camera views remotely, send non-intrusive HUD hints/toasts, display a **1-Click QR Join Modal** for instant mobile onboarding, and **export fleet telemetry logs (JSON/CSV)** for user-testing metrics.
+- **Built-In Simulated Fleet Testing (`+ Spawn Sim Player` / `Launch 4-Device Demo Fleet`):** Lets you test the entire multi-device wall, live 3D POV spectator, and remote management commands immediately on a single laptop before connecting physical phones.
+
+---
+
+## 5. Standalone Frontend Edges & Sample Data (Pre-Backend Integration)
+
+Because the frontend is built and tested **before** integrating the Python FastAPI/YOLO/LLM backend (`Plan 01` & `Plan 03`), every backend touchpoint is isolated behind typed adapter boundaries and backed by realistic sample data & browser-native logic:
+
+| Integration Edge | Contract / Interface | Active Standalone Implementation (Testable Now) | Future Backend Drop-In (`Plan 01` / `Plan 03`) |
+| :--- | :--- | :--- | :--- |
+| **Coordinate & Schema Contract** | `src/types/contract.ts` (`cmToThree`, `threeToCm`, `GuidanceFrame`, `HallRequestEvent`, etc.) | Exact 1:1 mirror of `03_integration_connection_plan.md` | Directly matches `backend/schemas.py` |
+| **Real-Time Solver & Guidance Loop** | `BackendAdapter` (`src/services/backend/BackendAdapter.ts`) | `MockBackendAdapter` running browser-native `localSolver.ts` (`16×14` grid, BFS doorway clearance, `≤50 cm` Hungarian assignment) | Swap/enable `LiveWebSocketAdapter` pointing to `/ws/session/{id}` (auto-falls back to `localSolver.ts` on disconnect) |
+| **LLM Scenario Director, VLM Triage & Debrief** | `AiServiceEdge` (`fetchScenario`, `triageObject`, `fetchDebrief`) | `mockAiService.ts` with rich sample campus stories, VLM object buffer tags (e.g., `"Fragile Architectural Model" +20 cm`), and telemetry-driven coaching summaries | Wire to `POST /api/ai/scenario`, `/api/ai/triage-object`, `/api/ai/debrief` |
+| **Live Overhead CV / Privacy Blob Feed** | `InputMode` (`sim` / `cv_replay` / `cv_fullscale` / `cv_tabletop` / `hybrid`) + `privacy_blob_grid` | Synthetic `16×14` Gaussian depth/blob heatmap + pre-authored sample `cv_replay` movement tracks (`mockCvReplay.ts`) | Stream real YOLO/ArUco tracks & `privacy_blob_grid` from FastAPI |
+| **500-Trial Backtest Charts** | `public/data/backtest_results.json` | Sample placeholder dataset (`is_sample: true`) across 50%/75%/90% compliance for Everyday, Luggage, and Wheelchair metrics | Overwritten directly by `backend/backtest/run_benchmark.py` |
+| **Multi-Device Fleet Relay** | `SessionSyncAdapter` (`src/services/sync/`) | Vite `/ws/relay` plugin + `BroadcastChannel` fallback | Optionally point to FastAPI `/ws/relay` |
+
+---
+
+## 6. Complete Frontend Tech Stack & Directory Structure
 
 | Library | Purpose |
 | :--- | :--- |
-| **Vite + React 18 + TypeScript** | Instant HMR, lightweight static bundle, clean modular components. |
-| **`three` + `@react-three/fiber` + `@react-three/drei`** | Declarative 3D scene graph, instanced NPCs, smooth spring/lerp movement, camera switcher, HUD HTML overlays. |
+| **Vite + React 18 + TypeScript + React Router** | Instant HMR, clean routing for `/` (Desktop 3D), `/vr` (Phone VR/Touch), and `/admin` (Backdoor Operator Dashboard). |
+| **`three` + `@react-three/fiber` + `@react-three/drei`** | Declarative 3D scene graph, stylized architectural avatars, smooth spring/lerp movement, camera switcher, and live 3D POV spectator mirror. |
 | **`@react-three/xr` + Custom `StereoEffect` Hook** | Native WebXR (Android/Quest) + Universal iOS/Android Cardboard stereo split-screen + gyroscope camera rig. |
-| **Zustand** | Ultra-fast mutable store syncing 3D positions, WebSocket backend frames, floor states, and VR controller inputs without React re-render lag. |
-| **Tailwind CSS + Recharts** | Neo-Brutalist HUD overlays, Lobby E-Ink Strip, and live Baseline-vs-Guided backtest bar charts. |
-| **Local `solver.ts` (Mirrored from Python)** | 100% browser-native failover solver so the 3D & Phone VR app never crashes even if backend Wi-Fi drops. |
+| **Zustand** | Ultra-fast mutable store syncing 3D positions, solver frames, floor states, VR controller inputs, and multi-device fleet telemetry without React re-render lag. |
+| **Tailwind CSS + Recharts + `lucide-react` + `qrcode.react`** | Neo-Brutalist Swiss HUD overlays, Lobby E-Ink Strip, Backtest charts, and instant QR Join cards. |
+| **`ws` (Vite Server Relay Plugin) + `BroadcastChannel`** | Zero-backend multi-device LAN/tunnel WebSocket relay + same-browser multi-tab fallback. |
+| **Local `localSolver.ts` + Mock AI/CV Edges** | 100% browser-native `16×14` solver, sample scenarios/debriefs, and synthetic ToF replay feeds so the entire app is immediately playable and fail-safe offline. |
 
 ```text
-RBCC-Group3-smart-elevator/
+RBCC-Group3-Smart-Elevator/
 └── web/
+    ├── vite.config.ts                       # Proxy stubs (/api, /ws/session) + built-in /ws/relay plugin
+    ├── vite-plugin-relay.ts                 # Lightweight in-memory WebSocket relay for multi-device fleet sync
     ├── public/
-    │   ├── data/backtest_results.json   # Exported 500-trial benchmark charts
-    │   └── audio/                       # Soft elevator chime, door slide, quiet step cue
+    │   └── data/backtest_results.json       # Sample 500-trial benchmark dataset (flagged is_sample: true)
     └── src/
+        ├── types/
+        │   ├── contract.ts                  # Shared Plan 03 JSON/TS contract + cmToThree / threeToCm
+        │   └── fleet.ts                     # Multi-device telemetry, POV snapshot & admin command schemas
+        ├── services/
+        │   ├── backend/
+        │   │   ├── BackendAdapter.ts        # Clean edge interface for real backend plug-in
+        │   │   ├── mockBackendAdapter.ts    # Active standalone adapter (localSolver + mock AI + synthetic ToF)
+        │   │   ├── liveWebSocketAdapter.ts  # Ready-to-wire FastAPI WS/REST edge stub with auto-failover
+        │   │   ├── mockAiService.ts         # Sample scenarios, VLM triage tags & telemetry debrief generator
+        │   │   └── mockCvReplay.ts          # Sample recorded camera tracks & synthetic 16x14 privacy blob grid
+        │   └── sync/
+        │       ├── SessionSyncAdapter.ts    # Clean multi-device sync interface
+        │       └── localRelayAdapter.ts     # Vite /ws/relay client + BroadcastChannel multi-tab fallback
         ├── store/
-        │   ├── useGameStore.ts          # Floor state, player persona, NPCs, scenario seed
-        │   └── useNetworkStore.ts       # WebSocket connection, CV mode, latency telemetry
+        │   ├── useGameStore.ts              # Floor state, player persona, NPCs, scenario seed, score telemetry
+        │   ├── useNetworkStore.ts           # Adapter mode (LOCAL ENGINE / LIVE AI stub), CV mode, latency
+        │   └── useFleetStore.ts             # Connected devices, POV previews, simulated bots, event log
         ├── engine/
-        │   ├── localSolver.ts           # Lightweight TS mirror of backend Hungarian solver
-        │   ├── scenarioGenerator.ts     # Random top-floor spawn & crowd event state machine
-        │   └── npcSteering.ts           # Smooth 30-50cm step-shift & collision avoidance
+        │   ├── localSolver.ts               # Browser-native 16x14 grid, BFS doorway clearance & <=50cm Hungarian solver
+        │   ├── scenarioGenerator.ts         # Random top-floor spawn (F8-F12), 6 weighted scenarios & mid-ride stops
+        │   ├── npcSteering.ts               # Smooth 30-50cm step-shift, boarding/alighting & collision avoidance
+        │   └── soundEngine.ts               # Subtle Web Audio synthesized chimes, door slide & spot confirm cues
         ├── scene/
-        │   ├── ElevatorWorld.tsx        # Building lobby + moving 1.6m x 1.4m cabin + doors
-        │   ├── FloorProjection.tsx      # Glowing #FAF089 stand rings, arrows & clear corridor
-        │   ├── InteractivePanels.tsx    # 3D Lobby Hall Pad, E-Ink Strip & Interior F1-F12 Panel
-        │   ├── RiderAvatars.tsx         # Stylized commuters, luggage/model props & wheelchair
-        │   └── CameraRig.tsx            # First-person, 3/4 Cutaway, Overhead ToF + Mobile VR
+        │   ├── textures/
+        │   │   └── proceduralTextures.ts    # Cached CanvasTextures (brushed steel, concrete, E-Ink, LED, icons)
+        │   ├── models/
+        │   │   ├── assetManifest.ts         # Optional .glb/.gltf upgrade slots (useGLTF + auto-scale fallback)
+        │   │   ├── ModelSlot.tsx            # Renders custom .glb if configured, else procedural Three.js model
+        │   │   ├── CabinArchitecture.tsx    # 1.6x1.4x2.3m steel cabin, 10cm floor seams, handrail, ToF puck, doors
+        │   │   ├── LobbyArchitecture.tsx    # Concrete lobby hall, portal frame, dynamic floor supergraphic
+        │   │   ├── HardwareFixtures.tsx     # Hall Call, Anonymous 3-Icon Pad, E-Ink Strip, interior F1-F12 COP
+        │   │   ├── AvatarModels.tsx         # Articulated geometric commuters + phone-staring non-compliant pose
+        │   │   ├── PropModels.tsx           # 28" rolling suitcase + fragile HKUST(GZ) architecture scale model
+        │   │   └── WheelchairModel.tsx      # Detailed procedural wheelchair + seated rider (1.15m eye height)
+        │   ├── ElevatorWorld.tsx            # Assembles building lobby, moving cabin group, lighting & <Environment>
+        │   ├── FloorProjection.tsx          # Custom GLSL #FAF089 rings, YOUR SPOT halo, arrows & clear corridor
+        │   ├── InteractivePanels.tsx        # Raycast, keyboard E, VR trigger & gaze-dwell interaction bindings
+        │   ├── RiderAvatars.tsx             # Driven by live NPC/player state + smooth steering & wheel rotation
+        │   └── CameraRig.tsx                # First-Person (WASD/Mouse), 3/4 Cutaway, Overhead ToF + Mobile VR
         ├── vr/
-        │   ├── CardboardStereoRig.tsx   # iOS/Android split-screen stereo + gyro orientation
-        │   ├── GamepadController.ts     # Bluetooth VR controller polling & action bindings
-        │   └── GazeReticle.tsx          # 1.2s dwell-to-click reticle for hands-free VR
+        │   ├── CardboardStereoRig.tsx       # iOS/Android split-screen stereo + DeviceOrientation gyro rig
+        │   ├── GamepadController.ts         # Bluetooth VR controller polling & action bindings
+        │   └── GazeReticle.tsx              # 1.2s dwell-to-click animated #FAF089 reticle
         ├── ui/
-        │   ├── DesktopHUD.tsx           # Mode switcher, compliance slider, live CV mini-feed
-        │   ├── MobileEntryOverlay.tsx   # Big "ENTER PHONE VR" / "TOUCH MODE" launch screen
-        │   └── DebriefModal.tsx         # Post-ride Space Score, LLM debrief & Backtest charts
-        └── App.tsx                      # Routes: `/` (Desktop 3D Game) and `/vr` (Phone VR)
+        │   ├── DesktopHUD.tsx               # Camera switcher, guidance/compliance controls, ToF mini-map, QR & edge status
+        │   ├── MobileEntryOverlay.tsx       # Big "ENTER PHONE VR" / "TOUCH MODE" launch screen + iOS gyro button
+        │   ├── TouchControls.tsx            # On-screen virtual thumbstick & look/interact touch controls
+        │   └── DebriefModal.tsx             # Post-ride Space Score, sample AI debrief & Recharts Backtest charts
+        ├── admin/
+        │   ├── AdminDashboard.tsx           # Backdoor Operator Dashboard (/admin) with KPI header & live device grid
+        │   ├── DeviceCard.tsx               # Dual-view card (Live Screen POV thumbnail <-> Live 2D Cabin Radar)
+        │   ├── SpectatorModal.tsx           # Synchronized 60 FPS 3D Live POV / Cutaway / ToF Inspector
+        │   ├── FleetControlsDrawer.tsx      # Single-device & Broadcast remote overrides, scenario push & chaos injector
+        │   ├── FleetSimulator.ts            # Built-in mock multi-device bot runner for solo testing
+        │   └── QrJoinModal.tsx              # Printable/scannable QR modal for onboarding phones into `/vr` & `/`
+        └── App.tsx                          # Routes: `/` (Desktop 3D Game), `/vr` (Phone VR), `/admin` (Backdoor Dashboard)
 ```
 
 ---
 
-## 5. Frontend 3D & Mobile VR 4-Day Sprint Plan
+## 7. Frontend Implementation Phases (Standalone + Multi-Device Ready)
 
-### Day 1 — 3D Cabin Architecture, Doors & Glowing Floor Cues
-- Scaffold Vite + React + TypeScript + R3F + Tailwind + Zustand inside `/web`.
-- Build `ElevatorWorld.tsx` (`1.6 m × 1.4 m × 2.3 m` cabin + lobby hall + animated sliding doors + interior floor counter display).
-- Build `FloorProjection.tsx` rendering crisp glowing `#FAF089` stand rings, `YOUR SPOT` pulsing halo, directional shift arrows, and the continuous clear entry corridor polygon from mock JSON coordinates.
-- Build stylized `RiderAvatars.tsx` (standing commuters, suitcase/architecture-model carrier, and wheelchair rider) + smooth `npcSteering.ts` step-shift interpolation.
-- **Day 1 Exit Check:** Open Chrome → watch animated 3D elevator doors open, yellow stand rings illuminate, and NPCs smoothly shift `40 cm` to clear a doorway lane.
+### Phase 1 — Project Scaffold, Shared Contracts, Local Spatial Solver & Backend Edges
+- Scaffold Vite + React 18 + TypeScript + R3F + Drei + Tailwind + Zustand + Recharts + React Router inside `/web`.
+- Implement `src/types/contract.ts` (strict Plan 03 schemas + `cmToThree` / `threeToCm`), `src/types/fleet.ts`, and `vite-plugin-relay.ts` (`/ws/relay`).
+- Implement browser-native `localSolver.ts` (`16×14` occupancy grid, BFS continuous corridor clearance for `55 / 75 / 85 cm`, and `≤50 cm` Hungarian min-cost shift optimizer) + unit tests verifying all canonical cases.
+- Implement `BackendAdapter` interface, active `mockBackendAdapter.ts` (`mockAiService.ts` + `mockCvReplay.ts`), stubbed `liveWebSocketAdapter.ts` edge, and sample `public/data/backtest_results.json`.
 
-### Day 2 — Full Interactive Game Loop & Random Top-Floor Scenarios
-- Implement `scenarioGenerator.ts`: random spawn on Floors `8–12`, random lobby companions (`0–3`), random arriving cabin crowd (`0–6` across the 6 scenarios: empty, 40%-full door-hog, luggage, wheelchair, partial compliance, truly full).
-- Build `InteractivePanels.tsx`: clickable 3D **Lobby Call Button**, **Anonymous 3-Icon Hall Pad**, **Live Lobby E-Ink Strip**, and **Interior `F1–F12` Button Panel**.
-- Build first-person WASD/mouse controls + one-click `Space` glide-to-assigned-spot + `3/4 Cutaway` and `Overhead ToF` camera switcher.
-- Wire mid-ride descent stops (`F10 → F7 → F4 → F1`) where new floor requests trigger dynamic `5–8s` pre-arrival re-allocation while the player is inside the cabin!
-- **Day 2 Exit Check:** Play a complete random multi-floor descent from Floor 10 to Floor 1 — press buttons, stand in assigned yellow rings, shift mid-ride for a wheelchair rider, and view the round summary.
+### Phase 2 — Procedural Three.js 3D Models, Glowing Floor Cues & Full Interactive Game Loop (`/`)
+- Build procedural PBR textures (`proceduralTextures.ts`: brushed steel, concrete grain, floor supergraphics, dynamic E-Ink/LED canvases, contact shadow decals) and `ModelSlot.tsx` + `assetManifest.ts` for optional future `.glb` drop-ins.
+- Build procedural Three.js architectural & character models inside `src/scene/models/`: `CabinArchitecture.tsx` (`1.60 × 1.40 × 2.30 m` cabin, `10 cm` floor seams, handrail, ceiling ToF sensor puck, bi-parting sliding doors), `LobbyArchitecture.tsx`, `HardwareFixtures.tsx`, `AvatarModels.tsx` (including phone-staring non-compliant pose), `PropModels.tsx` (28" suitcase & fragile architecture scale model), and `WheelchairModel.tsx`.
+- Build `ElevatorWorld.tsx` (with offline `<Environment>` `<Lightformer>` studio lighting), custom-shader `FloorProjection.tsx` (`#FAF089` rings, pulsing `YOUR SPOT`, scrolling shift chevrons, clear entry corridor), `RiderAvatars.tsx`, and `npcSteering.ts`.
+- Wire `InteractivePanels.tsx` (3D Lobby Call Button, Anonymous 3-Icon Hall Pad, live Lobby E-Ink Strip, interior `F1–F12`/`Open`/`Close` panel), `scenarioGenerator.ts` (random `F8–F12` spawn, 6 weighted scenarios, multi-floor descent with mid-ride pickups), `CameraRig.tsx` (`First-Person` WASD/Mouse + `Space` glide + `3/4 Cutaway` + `Overhead ToF`), `DesktopHUD.tsx`, `DebriefModal.tsx`, and subtle Web Audio `soundEngine.ts`.
 
-### Day 3 — Smartphone Web App, Phone VR Split-Screen & Controller Support
-- Build `/vr` mobile-first landing overlay (`MobileEntryOverlay.tsx`) with iOS gyroscope permission trigger, fullscreen landscape lock, and choice of **Phone VR Headset (Stereo)** vs **Touch Mode**.
-- Build `CardboardStereoRig.tsx` (`StereoEffect` + `DeviceOrientationEvent`) + `@react-three/xr` auto-detection so **both iPhone Safari and Android Chrome** work smoothly inside phone VR headsets.
-- Implement `GamepadController.ts` (Bluetooth mini VR controller joystick + trigger) AND `GazeReticle.tsx` (`1.2s` dwell-to-click backup) so pressing elevator buttons and stepping into your assigned floor ring feels effortless in VR!
-- Connect `useNetworkStore.ts` to Backend WebSocket (live CV mode + LLM Scenario Director + Post-Ride Debrief Modal + Recharts Backtest tab).
-- **Day 3 Exit Check:** Open HTTPS URL on a real smartphone, slip into phone VR goggles, press the lift button with the Bluetooth VR controller (or gaze), board at a random floor, and move into your glowing assigned spot at 60 FPS!
+### Phase 3 — Smartphone Web App, Dual-Engine Phone VR & Three-Layer Controls (`/vr`)
+- Build `MobileEntryOverlay.tsx` (iOS 13+ gyroscope permission tap, Wake Lock, Fullscreen Landscape, Stereo VR vs. Touch Mode).
+- Build `CardboardStereoRig.tsx` (`StereoEffect` + `DeviceOrientationEvent` + IPD slider) alongside `@react-three/xr` auto-detection.
+- Build `GamepadController.ts` (Bluetooth mini VR controller joystick + trigger), `GazeReticle.tsx` (`1.2 s` dwell-to-click), and `TouchControls.tsx` (virtual thumbstick + touch look).
 
-### Day 4 — Usability Polish, Sound Design & Offline Hardening
-- Add subtle non-intrusive audio feedback (soft arrival chime, sliding doors, quiet confirmation tone when stepping into your assigned yellow ring — strictly zero embarrassing voice alerts!).
-- Test on **at least 1 iPhone + 1 Android phone** inside your physical phone VR headset + Bluetooth controller; tune IPD, reticle size, and movement speed so nobody gets motion sick.
-- Verify automatic `localSolver.ts` offline fallback if backend connection drops mid-demo.
-- Generate printable **QR Code cards** pointing directly to the `/vr` HTTPS URL so judges can scan and try it on their own phones instantly!
+### Phase 4 — Multi-Device Telemetry Sync & Backdoor Operator Dashboard (`/admin`)
+- Wire `localRelayAdapter.ts` (Vite `/ws/relay` + `BroadcastChannel` fallback) so all `/` and `/vr` sessions stream live telemetry + throttled on-demand POV preview thumbnails and accept live remote `admin_command` messages.
+- Build `/admin` (`AdminDashboard.tsx`, `DeviceCard.tsx` with Screen POV ↔ 2D Cabin Radar toggle, `SpectatorModal.tsx` synchronized 3D Live POV Inspector, `FleetControlsDrawer.tsx` per-device & broadcast controls, `QrJoinModal.tsx`, telemetry JSON/CSV export, and `FleetSimulator.ts` mock bot spawner).
+
+### Phase 5 — Verification, Multi-Device Testing & Polish
+- Verify TypeScript build (`tsc --noEmit` + `vite build`) and solver unit tests.
+- Interactive end-to-end verification in browser: play through a complete `F10 → F1` descent (all 6 scenarios + Guidance ON/OFF + camera views + Debrief charts), verify `/vr` mobile layout & stereo/gaze/touch controls, and verify `/admin` monitoring multiple live tabs + simulated fleet devices with live POV inspection and remote command overrides.
