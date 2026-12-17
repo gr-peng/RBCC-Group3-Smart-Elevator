@@ -12,8 +12,10 @@ export const QrJoinModal: React.FC<QrJoinModalProps> = ({ onClose }) => {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const cleanBase = baseUrl.replace(/\/+$/, '');
-  const vrUrl = `${cleanBase}/vr`;
-  const desktopUrl = `${cleanBase}/`;
+  const query = new URLSearchParams(window.location.search);
+  const mode = query.get('backend') === 'live' ? '?' + query.toString() : '';
+  const vrUrl = `${cleanBase}/vr${mode}`;
+  const desktopUrl = `${cleanBase}/${mode}`;
 
   const copyLink = (key: string, url: string) => {
     navigator.clipboard?.writeText(url).catch(() => {});

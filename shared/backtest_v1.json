@@ -1,0 +1,67 @@
+{
+  "is_sample": false,
+  "synthetic": true,
+  "seed": 20261217,
+  "trials_per_rate": 500,
+  "results": [
+    {
+      "compliance_rate": 0.5,
+      "baseline": {
+        "spacing_cm": 64.09,
+        "luggage_conversion_pct": 0,
+        "wheelchair_fit_pct": 11.45,
+        "wheelchair_panel_pct": 4.82
+      },
+      "guided": {
+        "spacing_cm": 91.52,
+        "luggage_conversion_pct": 19.7,
+        "wheelchair_fit_pct": 14.46,
+        "wheelchair_panel_pct": 8.43
+      },
+      "spacing_gain_cm": 27.43,
+      "n_comfort_paired": 80,
+      "n_luggage_initially_blocked": 132,
+      "n_wheelchair": 166
+    },
+    {
+      "compliance_rate": 0.75,
+      "baseline": {
+        "spacing_cm": 64.09,
+        "luggage_conversion_pct": 0,
+        "wheelchair_fit_pct": 11.45,
+        "wheelchair_panel_pct": 4.82
+      },
+      "guided": {
+        "spacing_cm": 91.52,
+        "luggage_conversion_pct": 31.82,
+        "wheelchair_fit_pct": 17.47,
+        "wheelchair_panel_pct": 12.65
+      },
+      "spacing_gain_cm": 27.43,
+      "n_comfort_paired": 80,
+      "n_luggage_initially_blocked": 132,
+      "n_wheelchair": 166
+    },
+    {
+      "compliance_rate": 0.9,
+      "baseline": {
+        "spacing_cm": 64.09,
+        "luggage_conversion_pct": 0,
+        "wheelchair_fit_pct": 11.45,
+        "wheelchair_panel_pct": 4.82
+      },
+      "guided": {
+        "spacing_cm": 91.52,
+        "luggage_conversion_pct": 40.91,
+        "wheelchair_fit_pct": 18.07,
+        "wheelchair_panel_pct": 13.25
+      },
+      "spacing_gain_cm": 27.43,
+      "n_comfort_paired": 80,
+      "n_luggage_initially_blocked": 132,
+      "n_wheelchair": 166
+    }
+  ],
+  "unit": "paired synthetic boarding snapshots",
+  "source": "rule engine v1, no camera data"
+}

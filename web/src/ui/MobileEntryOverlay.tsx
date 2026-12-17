@@ -1,3 +1,4 @@
+import { useNetworkStore } from '../store/useNetworkStore';
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -56,6 +57,7 @@ export const MobileEntryOverlay: React.FC<MobileEntryOverlayProps> = ({
 
   const isSecure = typeof window === 'undefined' ? true : window.isSecureContext;
 
+  const live = useNetworkStore(s => s.live);
   const liftType = useGameStore((s) => s.liftType);
   const playerPersona = useGameStore((s) => s.playerPersona);
   const setLiftType = useGameStore((s) => s.setLiftType);
@@ -148,7 +150,7 @@ export const MobileEntryOverlay: React.FC<MobileEntryOverlayProps> = ({
             <h1 className="mt-1 text-2xl font-bold tracking-tight">Smartphone & Phone VR</h1>
           </div>
           <Link
-            to="/"
+            to={"/" + window.location.search}
             className="sm-btn flex items-center gap-1 border border-ink bg-white px-2.5 py-1.5 text-xs font-bold hover:bg-black/5"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
@@ -263,7 +265,7 @@ export const MobileEntryOverlay: React.FC<MobileEntryOverlayProps> = ({
                     className="w-full border border-ink bg-white px-2 py-1.5 text-xs font-bold"
                   >
                     {LIFT_CLASS_LIST.map((l) => (
-                      <option key={l.id} value={l.id}>
+                      <option key={l.id} value={l.id} disabled={!!live?.allowed && !live.allowed.includes(l.id)}>
                         {l.shortLabel}
                       </option>
                     ))}

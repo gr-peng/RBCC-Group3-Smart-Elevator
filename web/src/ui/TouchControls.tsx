@@ -1,3 +1,4 @@
+import { useNetworkStore } from '../store/useNetworkStore';
 import React, { useRef, useState } from 'react';
 import { Compass, Crosshair, Glasses, LogOut, RotateCcw } from 'lucide-react';
 import { useGameStore } from '../store/useGameStore';
@@ -33,6 +34,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   const phase = useGameStore((s) => s.phase);
   const currentFloor = useGameStore((s) => s.currentFloor);
   const guidanceEnabled = useGameStore((s) => s.guidanceEnabled);
+  const live = useNetworkStore(s => s.connectionStatus === 'live_sim');
   const lobbyStatus = useGameStore((s) => s.guidanceFrame?.lobby_status ?? 'CLEAR');
   const autoBoardTimerSec = useGameStore((s) => s.autoBoardTimerSec);
 
@@ -77,7 +79,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       <div className="pointer-events-auto flex items-center justify-between gap-2">
         <div className="sm-surface-dark flex h-9 items-center gap-2 px-3 font-mono text-xs">
           <span className="font-bold text-signal tabular-nums">F{pad2(currentFloor)} ↓</span>
-          <span className="text-concrete/80">{lobbyStatus}</span>
+          <span className="text-concrete/80">{live ? 'SIM · ' : ''}{lobbyStatus}</span>
         </div>
 
         <div className="flex items-center gap-1.5">

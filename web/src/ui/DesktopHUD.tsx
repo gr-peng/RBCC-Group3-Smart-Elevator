@@ -1,3 +1,4 @@
+import { useNetworkStore } from '../store/useNetworkStore';
 import React, { useCallback, useState } from 'react';
 import {
   Accessibility,
@@ -41,6 +42,7 @@ const HALL_PADS: {
 /** Bottom-center: single contextual action pill for the current step only. */
 const BottomActionPill: React.FC = () => {
   const phase = useGameStore((s) => s.phase);
+  const liveStatus = useGameStore(s => useNetworkStore.getState().live ? s.guidanceFrame?.lobby_status : null);
   const paused = useGameStore((s) => s.paused);
   const nextKind = useGameStore((s) => deriveNextAction(s));
   const currentFloor = useGameStore((s) => s.currentFloor);
@@ -130,7 +132,7 @@ const BottomActionPill: React.FC = () => {
             {isFull
               ? 'Waiting for room'
               : guidanceEnabled
-                ? 'Riders inside making room'
+                ? liveStatus === 'CLEAR' ? 'Path is clear' : 'Riders inside making room'
                 : 'Guidance off'}
           </span>
         </div>
@@ -323,6 +325,9 @@ export const DesktopHUD: React.FC = () => {
   const setGuidanceEnabled = useGameStore((s) => s.setGuidanceEnabled);
   const restartNow = useGameStore((s) => s.restartNow);
 
+  const live = useNetworkStore(s => s.connectionStatus === 'live_sim');
+  const phaseStatus = useGameStore(s => live ? s.guidanceFrame?.lobby_status : undefined);
+  const shift = useGameStore(s => live ? s.maxShiftObserved : 0);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   const def = getScenarioDefinition(scenarioId);
   const moving = phase === 'riding' || phase === 'mid_ride_shift';
@@ -442,6 +447,14 @@ export const DesktopHUD: React.FC = () => {
           {drawerOpen && <SettingsSheet onClose={closeDrawer} />}
         </div>
       </header>
+
+      {live && (
+        <div data-testid="server-status" className="sm-surface pointer-events-none absolute left-3 top-[64px] flex items-center gap-2 px-2.5 py-1.5 font-mono text-[11px] font-bold sm:left-4">
+          <span className="h-2 w-2 rounded-full bg-emerald-600" />FastAPI · SIM
+          {phaseStatus && <span className="border-l border-ink/30 pl-2">{phaseStatus}</span>}
+          {shift > 0 && <span className="border-l border-ink/30 pl-2">Shift target {Math.round(shift)} cm</span>}
+        </div>
+      )}
 
       {/* Remote Operator Toast */}
       {operatorToast && (

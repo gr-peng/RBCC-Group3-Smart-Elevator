@@ -1,195 +1,149 @@
-import type { SolverInput } from '../../engine/localSolver';
+import type { ClientEvent, GuidanceFrame, ServerEvent } from '../../../../shared/v1';
 import type { GenerateScenarioOptions } from '../../engine/scenarioGenerator';
-import type {
-  BacktestDataset,
-  ControlConfigEvent,
-  DebriefResponse,
-  GuidanceFrame,
-  HallRequestEvent,
-  InputMode,
-  PlayerStateEvent,
-  RunTelemetrySummary,
-  ScenarioConfig,
-  TriageObjectResponse,
-} from '../../types/contract';
-import type { BackendAdapter, BackendConnectionStatus } from './BackendAdapter';
-import { MockBackendAdapter } from './mockBackendAdapter';
+import type { PlayerPersona } from '../../types/contract';
+import { persona, scenarioBody, scenarioConfig, type Preset } from './liveContract';
 
-/**
- * Ready-to-Wire Backend Edge Stub (Plan 03).
- * Connects to FastAPI `/ws/session/{sessionId}` and `/api/ai/*` over the same HTTPS/WSS origin.
- * Automatically fails over to MockBackendAdapter (`localSolver.ts`) if backend is offline or >1500ms.
- */
-export class LiveWebSocketAdapter implements BackendAdapter {
-  public readonly modeLabel = 'LIVE AI (Backend Edge)';
-  private fallback = new MockBackendAdapter();
-  private ws: WebSocket | null = null;
-  private status: BackendConnectionStatus = 'connecting';
-  private statusListeners = new Set<(status: BackendConnectionStatus) => void>();
-  private frameListeners = new Set<(frame: GuidanceFrame) => void>();
+type Status = 'connecting' | 'live_sim' | 'disconnected';
 
-  private setStatus(next: BackendConnectionStatus) {
-    this.status = next;
-    this.statusListeners.forEach((cb) => cb(next));
-  }
-
-  public getStatus(): BackendConnectionStatus {
-    return this.status;
-  }
-
-  public onStatusChange(cb: (status: BackendConnectionStatus) => void): () => void {
-    this.statusListeners.add(cb);
-    return () => this.statusListeners.delete(cb);
-  }
-
-  public onGuidanceFrame(cb: (frame: GuidanceFrame) => void): () => void {
-    this.frameListeners.add(cb);
-    return () => this.frameListeners.delete(cb);
-  }
-
-  public async connectSession(sessionId: string): Promise<void> {
-    if (typeof window === 'undefined') {
-      this.setStatus('failover_local');
-      return;
-    }
-    this.setStatus('connecting');
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = `${proto}//${window.location.host}/ws/session/${encodeURIComponent(sessionId)}`;
-
-    try {
-      const ws = new WebSocket(url);
-      this.ws = ws;
-      const timer = window.setTimeout(() => {
-        if (ws.readyState !== WebSocket.OPEN) {
-          ws.close();
-          this.setStatus('failover_local');
-        }
-      }, 1500);
-
-      ws.onopen = () => {
-        window.clearTimeout(timer);
-        this.setStatus('live_ai');
-      };
-      ws.onmessage = (ev) => {
-        try {
-          const parsed = JSON.parse(ev.data as string);
-          if (parsed?.event === 'guidance_frame') {
-            this.frameListeners.forEach((cb) => cb(parsed as GuidanceFrame));
-          }
-        } catch {
-          // ignore malformed frame
-        }
-      };
-      ws.onerror = () => {
-        window.clearTimeout(timer);
-        this.setStatus('failover_local');
-      };
-      ws.onclose = () => {
-        window.clearTimeout(timer);
-        if (this.status === 'live_ai' || this.status === 'connecting') {
-          this.setStatus('failover_local');
-        }
-      };
-    } catch {
-      this.setStatus('failover_local');
-    }
-  }
-
-  public disconnect(): void {
-    if (this.ws) {
-      this.ws.close();
-      this.ws = null;
-    }
-  }
-
-  private safeSend(payload: unknown): void {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(payload));
-    }
-  }
-
-  public solveFrame(input: SolverInput): GuidanceFrame {
-    // Always returns immediate local estimate; live server pushes overwrite via onGuidanceFrame
-    return this.fallback.solveFrame(input);
-  }
-
-  public sendHallRequest(evt: HallRequestEvent): void {
-    this.safeSend(evt);
-  }
-
-  public sendPlayerState(evt: PlayerStateEvent): void {
-    this.safeSend(evt);
-  }
-
-  public sendControlConfig(evt: ControlConfigEvent): void {
-    this.safeSend(evt);
-  }
-
-  public async setCvMode(mode: InputMode): Promise<void> {
-    try {
-      await fetch('/api/cv/mode', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ input_mode: mode }),
-      });
-    } catch {
-      // silent failover
-    }
-  }
-
-  public async fetchScenario(options?: GenerateScenarioOptions): Promise<ScenarioConfig> {
-    if (this.status === 'live_ai') {
-      try {
-        const res = await fetch('/api/ai/scenario', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(options ?? {}),
-        });
-        if (res.ok) return (await res.json()) as ScenarioConfig;
-      } catch {
-        // fall through to local fallback
-      }
-    }
-    return this.fallback.fetchScenario(options);
-  }
-
-  public async triageObject(labelHint: string): Promise<TriageObjectResponse> {
-    if (this.status === 'live_ai') {
-      try {
-        const res = await fetch('/api/ai/triage-object', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ label_hint: labelHint }),
-        });
-        if (res.ok) return (await res.json()) as TriageObjectResponse;
-      } catch {
-        // fall through
-      }
-    }
-    return this.fallback.triageObject(labelHint);
-  }
-
-  public async fetchDebrief(telemetry: RunTelemetrySummary): Promise<DebriefResponse> {
-    if (this.status === 'live_ai') {
-      try {
-        const res = await fetch('/api/ai/debrief', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(telemetry),
-        });
-        if (res.ok) return (await res.json()) as DebriefResponse;
-      } catch {
-        // fall through
-      }
-    }
-    return this.fallback.fetchDebrief(telemetry);
-  }
-
-  public async fetchBacktestDataset(): Promise<BacktestDataset> {
-    return this.fallback.fetchBacktestDataset();
-  }
+async function post<T>(path: string, body: unknown, signal: AbortSignal): Promise<T> {
+  const result = await fetch('/api/ai/' + path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body), signal,
+  });
+  if (!result.ok) throw new Error(path + ' HTTP ' + result.status);
+  return result.json();
 }
 
-export function createBackendAdapter(preferLive = false): BackendAdapter {
-  return preferLive ? new LiveWebSocketAdapter() : new MockBackendAdapter();
+/** Exactly one WS room per ride. Old frames can never drive the next scenario. */
+export class LiveWebSocketAdapter {
+  private ws?: WebSocket;
+  private fits?: Record<number, string[]>;
+  allowed?: string[];
+  private pending?: AbortController;
+  private timer?: number;
+  private preset?: Preset;
+  private lastSeq = -1;
+  private samples = 0;
+  private clear = 0;
+  private spacing = 0;
+  frame?: GuidanceFrame;
+  pendingFloor?: number;
+  awaitingPose = false;
+  constructor(private status: (s: Status, session?: string, reason?: string) => void) {}
+
+  disconnect() {
+    this.pending?.abort();
+    window.clearTimeout(this.timer);
+    const socket = this.ws;
+    this.ws = undefined;
+    socket?.close();
+    this.preset = this.frame = this.pendingFloor = undefined;
+    this.awaitingPose = false;
+    this.lastSeq = -1;
+    this.samples = this.clear = this.spacing = 0;
+  }
+
+  private fail(message: string) {
+    this.disconnect();
+    this.status('disconnected', undefined, message);
+  }
+
+  async start(opts: GenerateScenarioOptions, seed: number | undefined,
+    onFrame: (f: GuidanceFrame) => void, onReject: (message: string) => void) {
+    this.disconnect();
+    const controller = this.pending = new AbortController();
+    const id = 'sm-' + Array.from(crypto.getRandomValues(new Uint32Array(2)), x => x.toString(36)).join('-');
+    this.status('connecting', id);
+    this.timer = window.setTimeout(() => this.fail('No scenario or session response'), 8000);
+    try {
+      if (!this.fits) {
+        const response = await fetch('/api/catalog', { signal: controller.signal });
+        if (!response.ok) throw new Error('Cannot reach the simulation catalog');
+        const catalog: { scenarios: { scenario_id: number; lifts: string[] }[] } = await response.json();
+        this.fits = Object.fromEntries(catalog.scenarios.map(sc => [sc.scenario_id, sc.lifts]));
+      }
+      const body = scenarioBody(opts, seed);
+      // A desktop operator may send the browser engine's broader lift selection.
+      if (body.scenario_id && body.lift_type && !this.fits[body.scenario_id]?.includes(body.lift_type)) {
+        delete body.lift_type;
+      }
+      const data = await post<Preset>('scenario', body, controller.signal);
+      if (controller.signal.aborted) return;
+      const config = scenarioConfig(data);
+      this.preset = data;
+      this.allowed = this.fits[data.scenario_id];
+      const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const socket = this.ws = new WebSocket(protocol + '//' + location.host + '/ws/session/' + id);
+      socket.onmessage = evt => {
+        if (this.ws !== socket) return;
+        let msg: ServerEvent;
+        try { msg = JSON.parse(evt.data); }
+        catch { this.fail('Invalid session JSON'); return; }
+        if (msg?.event === 'error') {
+          this.awaitingPose = false;
+          this.pendingFloor = undefined;
+          onReject(msg.message);
+          return;
+        }
+        if (msg?.event !== 'guidance_frame' || !Number.isInteger(msg.seq) ||
+          !Array.isArray(msg.riders) || !msg.metrics || !Array.isArray(msg.lane_path_cm)) {
+          this.fail('Incompatible server frame');
+          return;
+        }
+        if (msg.seq <= this.lastSeq) return;
+        window.clearTimeout(this.timer);
+        this.timer = window.setTimeout(() => this.fail('Session stopped sending frames'), 5000);
+        if (this.lastSeq < 0) this.status('live_sim', id);
+        this.lastSeq = msg.seq;
+        if (msg.phase === 'idle') return;
+        if (msg.scenario_id !== data.scenario_id || msg.lift_type !== data.lift_type) {
+          this.fail('Session does not match the loaded preset');
+          return;
+        }
+        if (msg.phase === 'incompatible') {
+          this.fail('This rider needs a wider doorway. Choose a larger lift.');
+          return;
+        }
+        this.frame = msg;
+        if (typeof msg.metrics.doorway_clear === 'boolean') {
+          this.samples++;
+          this.clear += Number(msg.metrics.doorway_clear);
+          this.spacing += msg.metrics.avg_spacing_cm;
+        }
+        onFrame(msg);
+      };
+      socket.onclose = socket.onerror = () => {
+        if (this.ws === socket) this.fail('FastAPI socket unavailable');
+      };
+      return config;
+    } catch (e) {
+      if (!controller.signal.aborted) this.fail(e instanceof Error ? e.message : 'Scenario unavailable');
+    }
+  }
+
+  send(event: ClientEvent) {
+    if (this.ws?.readyState !== WebSocket.OPEN) return false;
+    this.ws.send(JSON.stringify(event));
+    return true;
+  }
+
+  call(player: PlayerPersona, enabled: boolean, rate: number) {
+    if (!this.preset) return false;
+    this.send({ event: 'control_config', input_mode: 'sim', guidance_enabled: enabled, compliance_rate: rate });
+    return this.send({ ...this.preset.hall_request, request_type: persona(player) });
+  }
+
+  async report() {
+    const f = this.frame;
+    if (!f || !this.pending || !this.samples) return;
+    const { telemetry } = f;
+    const pct = Math.round(1000 * this.clear / this.samples) / 10;
+    const spacing = Math.round(10 * this.spacing / this.samples) / 10;
+    const body = {
+      avg_spacing_cm: spacing, doorway_clear_pct: pct, shift_cm: telemetry.npc_shift_cm,
+      boarded_first_car: telemetry.boarded_first_car === true, compliance_rate: f.compliance_rate,
+    };
+    const result = await post<{ text: string; provider: string }>('debrief', body, this.pending.signal);
+    return { ...result, spacing };
+  }
 }

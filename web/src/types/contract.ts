@@ -396,6 +396,8 @@ export interface RunTelemetrySummary {
 }
 
 export interface DebriefResponse {
+  provider?: string;
+  shift_cm?: number;
   space_score: number;
   headline: string;
   summary: string;

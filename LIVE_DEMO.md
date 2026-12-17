@@ -1,0 +1,54 @@
+# Space Matters · 3D 联调
+
+这个分支把原有的桌面 3D 和手机触控页面接到了 FastAPI v1。每台设备各跑一局，管理页通过原有的 Vite relay 观看状态。独立的本地模式仍可使用。
+
+## 第一次在电脑启动
+
+安装 Python 3.11 或 3.12、Node.js 22 或 24 和 npm。进入仓库根目录，在终端运行以下命令。
+
+```sh
+python run_live.py --setup
+```
+
+脚本会在项目的 .sm-venv 中安装后端依赖，在 web 里执行 npm ci，并在本机启动 FastAPI 和 Vite，随后打开演示。Windows 如果使用 Python Launcher，可以运行 `py -3.12 run_live.py --setup`。macOS 或 Linux 可将 python 换为 python3。第一次安装需要联网。后续直接运行 `python run_live.py`。Ctrl+C 同时关闭两个服务。
+
+## 排练
+
+先开 [有引导](http://127.0.0.1:5173/?backend=live&case=2&seed=42&view=cutaway)，再开 [无引导](http://127.0.0.1:5173/?backend=live&case=2&seed=42&view=cutaway&guidance=0)。两个链接分别开新局，避免在同一局中途改开关。左上角显示 **FastAPI · SIM** 代表浏览器已经收到服务端状态帧。
+
+1. 按 E 呼梯。在剖视图看门口的中间乘客。两局都是 10 楼、标准轿厢、三名乘客、相同种子和 100% 的模拟配合率。
+2. 开启引导时，中间乘客从 (80, 45) 移到 (80, 85) cm。开门后再次按 E，玩家沿后端返回的路线进入 (80, 25) cm。再按 E 去 1 楼。
+3. 关闭引导时，第一趟显示 FULL。12 秒后开始下一趟的到站倒计时。12 秒是仿真设置。两局 3 楼的追加请求都未能通过。复盘会保留这一结果。
+4. 切换到 [轮椅中途上车](http://127.0.0.1:5173/?backend=live&case=5&seed=42&view=cutaway) 或 [7 楼双向换乘](http://127.0.0.1:5173/?backend=live&case=4&seed=42&view=cutaway)。按 C 切换视角。可在 Customize 更改场景和配合率。
+
+[管理页](http://127.0.0.1:5173/admin) 在第二个标签打开。可查看游戏设备，调整引导或重开。暂停和临时插入 NPC 仅适用于本地模式。直播模式按服务器规划路线进梯，轿厢内只响应可行的移位提示。大厅支持 WASD 和拖动视角。移位和叫梯默认允许超时自动操作，URL 追加 `&assist=0&loop=0` 可以手动控制并停在复盘。
+
+## 连接和故障
+
+- [手机触控入口](http://127.0.0.1:5173/vr?backend=live) 也复用同一套状态处理。脚本默认仅监听本机。实际手机需在可信局域网单独启动后端和 Vite，手机 URL 中换成电脑局域网地址并保留 `/vr?backend=live`。手机的 127.0.0.1 指向手机本身。陀螺仪和双目设备另需可信 HTTPS 和设备授权。没有公开部署或生产鉴权。
+- 手工启动时，一个终端进入 backend，运行 `python -m uvicorn main:app --host 127.0.0.1 --port 8000`。另一个进入 web，运行 `npm run dev`。请只使用一个后端 worker。Vite 代理 /api 和 /ws/session，管理页占用 /ws/relay。使用手工启动时确认已装依赖并激活 Python 环境。
+- 断线会停止本局。Retry 重新连接并开始新局，Play locally 回到浏览器模拟。访问 [独立模式](http://127.0.0.1:5173/) 无需后端。若两端都已停止，重启脚本。
+- 模拟器使用规则、几何路径检查和分配算法。默认关闭 Qwen，短评来自后端规则。没有接入真实摄像头、电梯控制器或现场乘客。Space Score 是游戏反馈，NPC SHIFT 是后端累计挪位距离。不同布局不可套用 40 cm 结果，也不能推断真实等待时间。
+
+## 代码与验证
+
+[WebSocket 协议](shared/contract.md) 和 [线上的数据类型](shared/v1.ts) 保留服务端字段。前端的 [转换层](web/src/services/backend/liveContract.ts) 区分玩家和 NPC，转换场景、乘客类型和通道。服务端拥有阶段、位置和楼层。玩家沿 lane_path_cm 移动，走完后提交 player_state，收到回执才算登梯。每次重开使用新房间。序号过旧的帧会被丢弃。
+
+后端实验数据在 shared/backtest_v1.json，原游戏的展示样例仍在 web/public/data。联调模式只在复盘展示本局记录，省略无配对依据的增益和示例图表。
+
+```sh
+# 仓库根目录，使用已装好依赖的 Python
+cd backend
+python -m unittest discover -s tests -v
+cd ../web
+npm test
+npm run build
+cd ..
+
+# 可选的浏览器验收。保持启动脚本运行，在另一个终端执行
+python -m pip install playwright
+python -m playwright install chromium
+python tests/live_browser.py
+```
+
+浏览器脚本会启动 WebGL，点击或轻触游戏页的真实控件，核对上下行消息、首车结果、抵达楼层及复盘。测试覆盖桌面有引导、桌面无引导和手机页面的触控模式。它不验证真实头显、手机陀螺仪或多人同时乘坐同一轿厢。

@@ -1,6 +1,12 @@
 # RBCC Group 3 — Smart Elevator Space Allocation ("Space Matters")
 
-Zero-touch, privacy-by-design smart elevator space guidance prototype (4-Day Sprint): combining an interactive **3D Elevator Game & Smartphone Phone-VR Web App** with a **Real Overhead Camera CV + `<50 ms` Spatial Solver + Async LLM/VLM Backend**.
+## Play the integrated demo
+
+Use Python 3.11 or 3.12 and Node.js 22 or 24. From the repository root run `python run_live.py --setup` once, then `python run_live.py` for later sessions. The launcher opens the 3D cutaway. Press **E** to call, board and choose floor 1. The **FastAPI · SIM** indicator appears when a server frame arrives.
+
+[中文启动与演示说明](LIVE_DEMO.md) · [Guided](http://127.0.0.1:5173/?backend=live&case=2&seed=42&view=cutaway) · [Same layout without guidance](http://127.0.0.1:5173/?backend=live&case=2&seed=42&view=cutaway&guidance=0) · [Phone UI](http://127.0.0.1:5173/vr?backend=live) · [Operator](http://127.0.0.1:5173/admin)
+
+This branch connects the 3D client and the v1 [simulation server](backend/README.md). FastAPI owns the simulated riders and boarding decisions. The browser renders the cabin, collects input and relays telemetry. Use the root URL without a query for local play. The plans below include future work such as camera input and field testing.
 
 ## Implementation Plans
 
