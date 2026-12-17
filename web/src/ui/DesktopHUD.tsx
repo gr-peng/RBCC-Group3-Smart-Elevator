@@ -318,6 +318,9 @@ export const DesktopHUD: React.FC = () => {
   const cameraMode = useGameStore((s) => s.cameraMode);
   const guidanceEnabled = useGameStore((s) => s.guidanceEnabled);
   const operatorToast = useGameStore((s) => s.operatorToast?.message ?? null);
+  const activeBypassEvent = useGameStore((s) => s.activeBypassEvent);
+  const externalLobbyState = useGameStore((s) => s.externalLobbyState);
+  const interventionMode = useGameStore((s) => s.guidanceFrame?.intervention_mode ?? 'reallocate');
 
   const setCameraMode = useGameStore((s) => s.setCameraMode);
   const setGuidanceEnabled = useGameStore((s) => s.setGuidanceEnabled);
@@ -452,8 +455,74 @@ export const DesktopHUD: React.FC = () => {
         </div>
       )}
 
-      {/* Minimal Single-Focus Bottom Action Pill */}
-      <footer className="flex justify-center pb-0.5">
+      {/* Minimal Single-Focus Bottom Action Pill + Optional Decision / External Cam Strip */}
+      <footer className="flex flex-col items-center gap-2 pb-0.5">
+        {activeBypassEvent && phase !== 'debrief' && (
+          <div
+            role="status"
+            className="sm-surface-dark sm-anim-enter max-w-xl border-signal px-3.5 py-2 text-center"
+          >
+            <div className="flex flex-wrap items-center justify-center gap-2 font-mono text-[11px] font-bold">
+              <span
+                className={`px-1.5 py-0.5 text-[10px] ${
+                  activeBypassEvent.kind === 'jev_stop'
+                    ? 'bg-emerald-400 text-ink'
+                    : 'bg-signal text-ink'
+                }`}
+              >
+                {activeBypassEvent.kind === 'jev_stop'
+                  ? 'JEV · STOP & SHIFT'
+                  : activeBypassEvent.kind === 'jev_skip'
+                    ? 'JEV · ADAPTIVE SKIP'
+                    : activeBypassEvent.kind === 'skip_empty_lobby'
+                      ? 'EXT CAM · CANCELLED'
+                      : 'FULL CAR · BYPASS'}
+              </span>
+              <span className="text-signal">{activeBypassEvent.headline}</span>
+              {activeBypassEvent.timeSavedSec > 0 && (
+                <span className="text-emerald-300">+{activeBypassEvent.timeSavedSec}s saved</span>
+              )}
+            </div>
+            {activeBypassEvent.jevDecision ? (
+              <div className="mt-1 flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-concrete/85">
+                <span>Occ {activeBypassEvent.jevDecision.occupancyPct}%</span>
+                <span>Traffic {activeBypassEvent.jevDecision.trafficLevel.toUpperCase()}</span>
+                <span>Space {activeBypassEvent.jevDecision.usableSpaceCm}cm</span>
+                <span>
+                  Delay {activeBypassEvent.jevDecision.onboardDelayCostSec}s ({activeBypassEvent.jevDecision.onboardRiderCount} pax)
+                </span>
+                <span className="font-bold text-signal">
+                  JEV {activeBypassEvent.jevDecision.jevScore >= 0 ? '+' : ''}
+                  {activeBypassEvent.jevDecision.jevScore} → {activeBypassEvent.jevDecision.recommendation.toUpperCase()}
+                </span>
+              </div>
+            ) : (
+              <div className="mt-0.5 text-[11px] text-concrete/80">{activeBypassEvent.detail}</div>
+            )}
+          </div>
+        )}
+
+        {!activeBypassEvent && externalLobbyState === 'waiting' && phase !== 'debrief' && (
+          <div className="sm-surface-dark sm-anim-enter flex items-center gap-2 px-3 py-1 font-mono text-[11px]">
+            <span className="h-2 w-2 rounded-full bg-amber-400" aria-hidden />
+            <span className="font-bold text-amber-300">EXT CAM</span>
+            <span className="text-concrete/85">Monitoring caller in hallway…</span>
+          </div>
+        )}
+
+        {!activeBypassEvent &&
+          externalLobbyState === 'idle' &&
+          scenarioId === 's1_no_intervention' &&
+          interventionMode === 'standby_no_intervention' &&
+          guidanceEnabled &&
+          phase !== 'debrief' && (
+            <div className="sm-surface flex items-center gap-2 px-3 py-1 font-mono text-[11px]">
+              <span className="h-2 w-2 rounded-full bg-emerald-600" aria-hidden />
+              <span className="font-bold">PATH CLEAR</span>
+              <span className="text-ink/70">Sufficient space · No intervention needed</span>
+            </div>
+          )}
+
         <BottomActionPill />
       </footer>
     </div>

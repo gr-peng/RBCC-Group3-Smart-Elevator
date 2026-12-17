@@ -92,17 +92,28 @@ export const FleetControlsDrawer: React.FC<FleetControlsDrawerProps> = ({
             1. PUSH SCENARIO, LIFT SIZE & PERSONA
           </div>
 
-          <label className="mb-1 block text-[11px] font-bold">Scenario (10 Situations)</label>
+          <label className="mb-1 block text-[11px] font-bold">
+            Scenario ({SCENARIO_CATALOG.length} Situations)
+          </label>
           <select
             value={pushScenario}
             onChange={(e) => setPushScenario(e.target.value as ScenarioId)}
             className="mb-2 w-full border border-ink bg-concrete/40 px-2 py-1 text-xs font-bold"
           >
-            {SCENARIO_CATALOG.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
+            <optgroup label="Team Milestone Scenarios (Doc)">
+              {SCENARIO_CATALOG.filter((s) => s.isMilestoneFlagship).map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Additional 3D Edge Cases">
+              {SCENARIO_CATALOG.filter((s) => !s.isMilestoneFlagship).map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </optgroup>
           </select>
 
           <div className="mb-2 grid grid-cols-2 gap-2">
@@ -163,6 +174,41 @@ export const FleetControlsDrawer: React.FC<FleetControlsDrawerProps> = ({
           >
             Push Run to {effectiveTarget === 'ALL' ? 'All Devices' : 'Selected Device'}
           </button>
+
+          {/* Quick 1-Click Team Milestone Triggers */}
+          <div className="mt-2.5 border-t border-ink/15 pt-2">
+            <div className="mb-1.5 font-mono text-[10px] font-bold text-ink/65">
+              1-CLICK MILESTONE PUSH (DOC)
+            </div>
+            <div className="grid grid-cols-2 gap-1 font-mono text-[10px] font-bold">
+              {(
+                [
+                  { id: 'vienna_door_hog' as ScenarioId, label: 'S1 · Reallocate' },
+                  { id: 's1_no_intervention' as ScenarioId, label: 'S1 · Standby' },
+                  { id: 'skip_full_onboard' as ScenarioId, label: 'S2.1 · Full Skip' },
+                  { id: 'skip_empty_lobby' as ScenarioId, label: 'S2.2 · Empty Cam' },
+                  { id: 'jev_adaptive_75' as ScenarioId, label: 'S3 · JEV 75%' },
+                ] as const
+              ).map((m, idx) => (
+                <button
+                  key={m.id}
+                  onClick={() =>
+                    send({
+                      kind: 'force_scenario',
+                      scenarioId: m.id,
+                      liftType: pushLift,
+                      startFloor: 10,
+                    })
+                  }
+                  className={`swiss-btn bg-concrete/70 px-1.5 py-1 text-left hover:bg-signal ${
+                    idx === 4 ? 'col-span-2 text-center' : ''
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
         {/* 2. Live Guidance, Compliance & Camera Overrides */}

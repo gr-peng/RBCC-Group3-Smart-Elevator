@@ -64,7 +64,17 @@ export const useFleetStore = create<FleetStoreState>((set, get) => ({
   upsertTelemetry: (telemetry) => {
     const prev = get().devices[telemetry.deviceId];
     const isNew = !prev;
-    const phaseChanged = prev && prev.telemetry.phase !== telemetry.phase;
+    const prevT = prev?.telemetry;
+    const phaseChanged = Boolean(prevT && prevT.phase !== telemetry.phase);
+    const skipsIncreased = (telemetry.skippedStops ?? 0) > (prevT?.skippedStops ?? 0);
+    const extChanged =
+      prevT &&
+      telemetry.externalLobbyState &&
+      telemetry.externalLobbyState !== 'idle' &&
+      prevT.externalLobbyState !== telemetry.externalLobbyState;
+    const jevStopTriggered =
+      telemetry.activeBypassEvent?.kind === 'jev_stop' &&
+      prevT?.activeBypassEvent?.floor !== telemetry.activeBypassEvent.floor;
 
     set((s) => ({
       devices: {
@@ -81,14 +91,50 @@ export const useFleetStore = create<FleetStoreState>((set, get) => ({
         deviceId: telemetry.deviceId,
         deviceName: telemetry.deviceName,
         category: 'join',
-        summary: `Joined in ${telemetry.mode} (${telemetry.liftType} lift, F${telemetry.currentFloor})`,
+        summary: `Joined ${telemetry.milestoneTag ? `[${telemetry.milestoneTag}] ` : ''}in ${telemetry.mode} (${telemetry.liftType} lift, F${telemetry.currentFloor})`,
+      });
+    } else if (skipsIncreased) {
+      const ev = telemetry.activeBypassEvent;
+      const jevTxt = ev?.jevDecision
+        ? ` (JEV ${ev.jevDecision.jevScore >= 0 ? '+' : ''}${ev.jevDecision.jevScore})`
+        : '';
+      get().appendLog({
+        deviceId: telemetry.deviceId,
+        deviceName: telemetry.deviceName,
+        category: 'milestone',
+        summary: `${ev?.headline ?? `Skipped F${telemetry.currentFloor}`}${jevTxt} · +${ev?.timeSavedSec ?? 12}s saved`,
+      });
+    } else if (jevStopTriggered) {
+      const ev = telemetry.activeBypassEvent!;
+      const jevTxt = ev.jevDecision
+        ? `JEV ${ev.jevDecision.jevScore >= 0 ? '+' : ''}${ev.jevDecision.jevScore} → STOP`
+        : 'JEV → STOP';
+      get().appendLog({
+        deviceId: telemetry.deviceId,
+        deviceName: telemetry.deviceName,
+        category: 'milestone',
+        summary: `${ev.headline} (${jevTxt})`,
+      });
+    } else if (extChanged) {
+      get().appendLog({
+        deviceId: telemetry.deviceId,
+        deviceName: telemetry.deviceName,
+        category: 'milestone',
+        summary:
+          telemetry.externalLobbyState === 'waiting'
+            ? `EXT CAM scanning waiting caller ahead of F${telemetry.currentFloor}`
+            : `EXT CAM detected empty waiting area — stop cancelled`,
       });
     } else if (phaseChanged && telemetry.phase === 'debrief') {
+      const skipTxt =
+        (telemetry.skippedStops ?? 0) > 0
+          ? ` · ${telemetry.skippedStops} stop(s) skipped (+${telemetry.timeSavedSec ?? 0}s)`
+          : '';
       get().appendLog({
         deviceId: telemetry.deviceId,
         deviceName: telemetry.deviceName,
         category: 'debrief',
-        summary: `Completed ${telemetry.scenarioName} — Space Score ${telemetry.spaceScore}/100`,
+        summary: `Completed ${telemetry.scenarioName} — Score ${telemetry.spaceScore}/100${skipTxt}`,
       });
     } else if (phaseChanged && telemetry.phase === 'mid_ride_shift') {
       get().appendLog({

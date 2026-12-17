@@ -35,11 +35,18 @@ export type PlayerPersona =
 
 export type InputMode = 'sim' | 'cv_fullscale' | 'cv_tabletop' | 'cv_replay' | 'hybrid';
 
+export type MilestoneTag = 'S1' | 'S2.1' | 'S2.2' | 'S3';
+
+export type ExternalLobbyState = 'idle' | 'waiting' | 'departed_cancelled';
+
+export type InterventionMode = 'reallocate' | 'standby_no_intervention';
+
 export type LobbyStatus = 'CLEAR' | 'SHIFTING' | 'EXITING' | 'FULL';
 
 export type SolverPhaseMode = 'boarding' | 'alighting' | 'exchange';
 
 export type ScenarioId =
+  | 's1_no_intervention'
   | 'empty_light'
   | 'vienna_door_hog'
   | 'trapped_exit'
@@ -49,7 +56,10 @@ export type ScenarioId =
   | 'family_stroller'
   | 'bulky_luggage_cart'
   | 'partial_compliance'
-  | 'truly_full_wait_next';
+  | 'truly_full_wait_next'
+  | 'skip_full_onboard'
+  | 'skip_empty_lobby'
+  | 'jev_adaptive_75';
 
 export interface ArchetypeSpec {
   id: RiderArchetype;
@@ -292,6 +302,29 @@ export interface GuidanceMetrics {
   exit_lane_clear: boolean;
 }
 
+export interface JevDecisionPayload {
+  occupancyPct: number;
+  trafficLevel: 'normal' | 'moderate' | 'peak';
+  usableSpaceCm: number;
+  boardingNeedLabel: string;
+  boardingBenefitScore: number;
+  onboardDelayCostSec: number;
+  onboardRiderCount: number;
+  jevScore: number;
+  recommendation: 'stop' | 'skip';
+  reason: string;
+}
+
+export interface BypassEventBanner {
+  floor: number;
+  kind: 'skip_full' | 'skip_empty_lobby' | 'jev_skip' | 'jev_stop';
+  headline: string;
+  detail: string;
+  timeSavedSec: number;
+  jevDecision?: JevDecisionPayload;
+  expiresAt: number;
+}
+
 export interface GuidanceFrame {
   event: 'guidance_frame';
   source: InputMode;
@@ -300,6 +333,7 @@ export interface GuidanceFrame {
   lift_type: LiftClassId;
   phase_mode: SolverPhaseMode;
   lobby_status: LobbyStatus;
+  intervention_mode: InterventionMode;
   pre_arrival_sec: number;
   riders: RiderEntity[];
   shift_assignments: ShiftAssignment[];
@@ -344,11 +378,19 @@ export interface ControlConfigEvent {
 export interface MidRideStopEvent {
   floor: number;
   title: string;
-  kind: 'pickup' | 'trapped_exit' | 'two_way_exchange';
+  kind:
+    | 'pickup'
+    | 'trapped_exit'
+    | 'two_way_exchange'
+    | 'skip_full'
+    | 'skip_empty_lobby'
+    | 'jev_adaptive';
   exiting_rider_ids: string[];
   boarding_riders: Omit<RiderEntity, 'in_cabin'>[];
   request_type: HallRequestType;
   pre_arrival_sec: number;
+  jev_decision?: JevDecisionPayload;
+  caller_leaves_before_arrival?: boolean;
 }
 
 export interface ScenarioConfig {
@@ -364,6 +406,10 @@ export interface ScenarioConfig {
   initial_cabin_riders: RiderEntity[];
   mid_ride_stops: MidRideStopEvent[];
   starts_full_wait_next?: boolean;
+  starts_in_cabin?: boolean;
+  player_spawn_cm?: [number, number];
+  default_camera_mode?: 'first_person' | 'cutaway' | 'overhead_tof';
+  milestone_tag?: MilestoneTag;
   vlm_tags?: TriageObjectResponse[];
 }
 
@@ -392,6 +438,8 @@ export interface RunTelemetrySummary {
   exits_unblocked: number;
   total_exits: number;
   skipped_cars: number;
+  skipped_stops: number;
+  time_saved_sec: number;
   space_score: number;
 }
 

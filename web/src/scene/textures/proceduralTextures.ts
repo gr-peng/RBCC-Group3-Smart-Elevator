@@ -589,25 +589,36 @@ export function getCopHeaderScreenTexture(
   floor: number,
   direction: 'down' | 'up' | 'idle',
   liftLabel: string,
+  statusBanner?: string,
 ): THREE.CanvasTexture {
-  const key = `cop_hdr_${floor}_${direction}_${liftLabel}`;
+  const banner = statusBanner?.trim() ?? '';
+  const key = `cop_hdr_${floor}_${direction}_${liftLabel}_${banner}`;
   if (textureCache.has(key)) return textureCache.get(key)!;
   const [canvas, ctx] = createScaledCanvas(512, 160, 0.5);
 
   ctx.fillStyle = '#09090b';
   ctx.fillRect(0, 0, 512, 160);
 
-  ctx.strokeStyle = '#2d2f36';
+  ctx.strokeStyle = banner ? '#faf089' : '#2d2f36';
   ctx.lineWidth = 4;
   ctx.strokeRect(4, 4, 504, 152);
 
-  // Subtle Swiss grid micro-header
+  // Subtle Swiss grid micro-header or active Bypass / JEV banner
   ctx.fillStyle = '#7e818a';
   ctx.font = '700 20px "JetBrains Mono", monospace';
   ctx.textAlign = 'left';
   ctx.fillText('LEVEL', 26, 36);
-  ctx.textAlign = 'right';
-  ctx.fillText(liftLabel.toUpperCase().slice(0, 18), 486, 36);
+  if (banner) {
+    ctx.fillStyle = '#faf089';
+    ctx.fillRect(156, 12, 332, 30);
+    ctx.fillStyle = '#111113';
+    ctx.font = '700 17px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(banner.toUpperCase().slice(0, 26), 322, 33);
+  } else {
+    ctx.textAlign = 'right';
+    ctx.fillText(liftLabel.toUpperCase().slice(0, 18), 486, 36);
+  }
 
   ctx.fillStyle = '#23242a';
   ctx.fillRect(24, 48, 464, 2);
@@ -644,6 +655,15 @@ export function getCopHeaderScreenTexture(
   ctx.restore();
 
   const tex = finalizeTexture(canvas, { anisotropy: 2 });
+  if (textureCache.size > 36) {
+    for (const cachedKey of textureCache.keys()) {
+      if (cachedKey.startsWith('cop_hdr_') || cachedKey.startsWith('eink_')) {
+        textureCache.get(cachedKey)?.dispose();
+        textureCache.delete(cachedKey);
+        break;
+      }
+    }
+  }
   textureCache.set(key, tex);
   return tex;
 }
@@ -723,9 +743,10 @@ export function getEInkStripTexture(
   status: LobbyStatus,
   countdownSec: number,
   subtitle?: string,
+  standbyNoIntervention = false,
 ): THREE.CanvasTexture {
   const sec = Math.max(0, Math.ceil(countdownSec));
-  const key = `eink_v2_${status}_${sec}_${subtitle ?? ''}`;
+  const key = `eink_v2_${status}_${sec}_${standbyNoIntervention ? '1' : '0'}_${subtitle ?? ''}`;
   if (textureCache.has(key)) return textureCache.get(key)!;
 
   const w = 1024;
@@ -762,7 +783,7 @@ export function getEInkStripTexture(
   // Primary headline
   ctx.fillStyle = isFull ? '#faf089' : '#0f0f11';
   ctx.font = '700 44px "Space Grotesk", Helvetica, Arial, sans-serif';
-  let headline = 'CLEAR ACCESS';
+  let headline = standbyNoIntervention ? 'PATH CLEAR · STANDBY' : 'CLEAR ACCESS';
   if (isFull) headline = 'FULL — WAIT NEXT CAR';
   else if (isExiting) headline = 'EXIT LANE OPENING';
   else if (isShifting) headline = 'MAKING ROOM INSIDE';
@@ -796,7 +817,9 @@ export function getEInkStripTexture(
         ? 'Stepping aside so rear riders depart smoothly'
         : isShifting
           ? 'Inside riders stepping 30–50 cm into yellow rings'
-          : 'Continuous doorway corridor verified');
+          : standbyNoIntervention
+            ? 'Sufficient doorway space — no intervention needed'
+            : 'Continuous doorway corridor verified');
   const maxChars = sec > 0 ? 52 : 62;
   ctx.fillText(sub.slice(0, maxChars), 70, 136);
 

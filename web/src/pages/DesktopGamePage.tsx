@@ -40,7 +40,31 @@ export const DesktopGamePage: React.FC = () => {
   const playerYawRad = useGameStore((s) => (cameraMode !== 'first_person' ? s.playerYawRad : 0));
   const riders = useGameStore((s) => s.riders);
   const guidanceFrame = useGameStore((s) => s.guidanceFrame);
+  const scenarioId = useGameStore((s) => s.scenario.id);
   const scenarioSubtitle = useGameStore((s) => s.scenario.vlm_tags?.[0]?.quiet_lobby_cue);
+  const externalLobbyState = useGameStore((s) => s.externalLobbyState);
+  const activeBypassEvent = useGameStore((s) => s.activeBypassEvent);
+
+  const standbyNoIntervention =
+    scenarioId === 's1_no_intervention' &&
+    guidanceFrame?.intervention_mode === 'standby_no_intervention' &&
+    !activeBypassEvent;
+  const standbyQuiet =
+    (standbyNoIntervention && (guidanceFrame?.shift_assignments.length ?? 0) === 0) ||
+    phase === 'riding';
+
+  let copStatusBanner: string | undefined;
+  if (activeBypassEvent) {
+    const f = String(activeBypassEvent.floor).padStart(2, '0');
+    if (activeBypassEvent.kind === 'skip_full') copStatusBanner = `SKIP F${f} · CAR FULL`;
+    else if (activeBypassEvent.kind === 'skip_empty_lobby') copStatusBanner = `CANCEL F${f} · EMPTY`;
+    else if (activeBypassEvent.kind === 'jev_skip') copStatusBanner = `JEV SKIP · F${f}`;
+    else copStatusBanner = `JEV STOP · F${f}`;
+  } else if (externalLobbyState === 'waiting') {
+    copStatusBanner = 'EXT CAM · SCANNING';
+  } else if (standbyNoIntervention && scenarioId === 's1_no_intervention') {
+    copStatusBanner = 'PATH CLEAR · STANDBY';
+  }
 
   const selectHallRequest = useGameStore((s) => s.selectHallRequest);
   const callLift = useGameStore((s) => s.callLift);
@@ -83,6 +107,10 @@ export const DesktopGamePage: React.FC = () => {
           exitCorridorPoly={guidanceFrame?.exit_corridor_poly}
           privacyBlobGrid={guidanceFrame?.privacy_blob_grid}
           einkSubtitle={scenarioSubtitle}
+          externalLobbyState={externalLobbyState}
+          copStatusBanner={copStatusBanner}
+          standbyNoIntervention={standbyNoIntervention}
+          standbyQuiet={standbyQuiet}
           forceShowPlayerAvatar={showPlayerAvatar}
           onSelectHallRequest={selectHallRequest}
           onPressHallCall={handlePressHallCall}

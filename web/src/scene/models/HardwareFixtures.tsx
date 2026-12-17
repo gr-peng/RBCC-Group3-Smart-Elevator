@@ -22,6 +22,8 @@ interface HardwareFixturesProps {
   pressedFloors: number[];
   currentFloor: number;
   einkSubtitle?: string;
+  copStatusBanner?: string;
+  standbyNoIntervention?: boolean;
   onSelectHallRequest: (req: HallRequestType) => void;
   onPressHallCall: () => void;
   onPressInteriorFloor: (floor: number) => void;
@@ -117,6 +119,8 @@ export const HardwareFixtures: React.FC<HardwareFixturesProps> = React.memo(({
   pressedFloors,
   currentFloor,
   einkSubtitle,
+  copStatusBanner,
+  standbyNoIntervention = false,
   onSelectHallRequest,
   onPressHallCall,
   onPressInteriorFloor,
@@ -139,8 +143,8 @@ export const HardwareFixtures: React.FC<HardwareFixturesProps> = React.memo(({
   const isOverhead = cameraMode === 'overhead_tof';
 
   const einkTex = useMemo(
-    () => getEInkStripTexture(lobbyStatus, preArrivalSec, einkSubtitle),
-    [lobbyStatus, preArrivalSec, einkSubtitle],
+    () => getEInkStripTexture(lobbyStatus, preArrivalSec, einkSubtitle, standbyNoIntervention),
+    [lobbyStatus, preArrivalSec, einkSubtitle, standbyNoIntervention],
   );
   const comfortTex = useMemo(
     () => getHallPadIconTexture('comfort', hallRequestSelected === 'comfort'),
@@ -168,8 +172,9 @@ export const HardwareFixtures: React.FC<HardwareFixturesProps> = React.memo(({
             ? 'up'
             : 'idle',
         spec.shortLabel,
+        copStatusBanner,
       ),
-    [currentFloor, pressedFloors, spec.shortLabel],
+    [currentFloor, pressedFloors, spec.shortLabel, copStatusBanner],
   );
 
   if (isOverhead) return null;

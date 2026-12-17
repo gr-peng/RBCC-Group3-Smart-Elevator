@@ -2,18 +2,24 @@ import { getLiftSpec, type LiftClassId, type LiftClassSpec } from './liftSpecs';
 import {
   ARCHETYPE_SPECS,
   type MidRideStopEvent,
+  type MilestoneTag,
   type PlayerPersona,
   type RiderArchetype,
   type RiderEntity,
   type ScenarioConfig,
   type ScenarioId,
 } from '../types/contract';
-import { getMockVlmTagsForScenario } from '../services/backend/mockAiService';
+import {
+  evaluateMockJevDecision,
+  getMockVlmTagsForScenario,
+} from '../services/backend/mockAiService';
 
 export interface ScenarioDefinition {
   id: ScenarioId;
   name: string;
   shortName: string;
+  milestoneTag: MilestoneTag;
+  isMilestoneFlagship?: boolean;
   weight: number;
   defaultLiftType: LiftClassId;
   tagline: string;
@@ -31,8 +37,10 @@ export const SCENARIO_CATALOG: ScenarioDefinition[] = [
   {
     id: 'vienna_door_hog',
     name: 'Vienna 40%-Full Door-Hog Trap',
-    shortName: 'Door-Hog Trap',
-    weight: 15,
+    shortName: 'S1 · Space Reallocation',
+    milestoneTag: 'S1',
+    isMilestoneFlagship: true,
+    weight: 14,
     defaultLiftType: 'standard',
     tagline: 'Front riders block doors while back half is empty; 6s pre-arrival shift opens clear lane.',
     liftFit: ['standard', 'large', 'huge'],
@@ -41,10 +49,25 @@ export const SCENARIO_CATALOG: ScenarioDefinition[] = [
     takeaway: 'The rings moved riders back, so the doorway stayed clear.',
   },
   {
+    id: 's1_no_intervention',
+    name: 'Scenario 1 — Clear Path (No Intervention)',
+    shortName: 'S1 · Clear Standby',
+    milestoneTag: 'S1',
+    isMilestoneFlagship: true,
+    weight: 7,
+    defaultLiftType: 'standard',
+    tagline: 'Doorway & corridor already wide open — system detects no obstruction and does not intervene.',
+    liftFit: ['standard', 'compact', 'large', 'huge'],
+    moment: 'Scenario 1 · Standby',
+    hook: 'Space is already clear, so the lift stays quiet and does not intervene.',
+    takeaway: 'Path already clear — zero rings needed and zero unnecessary intervention.',
+  },
+  {
     id: 'trapped_exit',
     name: 'Trapped Back-Row Exit Shuffle',
     shortName: 'Back-Row Exit',
-    weight: 12,
+    milestoneTag: 'S1',
+    weight: 10,
     defaultLiftType: 'standard',
     tagline: 'Elderly or luggage rider stuck at back needs to exit; floor rings part center aisle before doors open.',
     liftFit: ['standard', 'compact', 'large'],
@@ -56,7 +79,8 @@ export const SCENARIO_CATALOG: ScenarioDefinition[] = [
     id: 'two_way_exchange',
     name: 'Two-Way Exchange (Exit + Stroller)',
     shortName: 'Two-Way Exchange',
-    weight: 12,
+    milestoneTag: 'S1',
+    weight: 10,
     defaultLiftType: 'large',
     tagline: 'Riders exit at mid-floor while a parent with baby stroller boards immediately after.',
     liftFit: ['large', 'standard', 'huge'],
@@ -68,7 +92,8 @@ export const SCENARIO_CATALOG: ScenarioDefinition[] = [
     id: 'mid_ride_wheelchair',
     name: 'Mid-Ride Wheelchair Pickup',
     shortName: 'Wheelchair Pickup',
-    weight: 12,
+    milestoneTag: 'S1',
+    weight: 10,
     defaultLiftType: 'standard',
     tagline: 'Floor rings shift beneath your feet mid-descent to clear an 85 cm door-to-panel corridor.',
     liftFit: ['standard', 'large', 'huge'],
@@ -80,7 +105,8 @@ export const SCENARIO_CATALOG: ScenarioDefinition[] = [
     id: 'elderly_handrail',
     name: 'Elderly Rider + Handrail Priority',
     shortName: 'Elderly Handrail',
-    weight: 10,
+    milestoneTag: 'S1',
+    weight: 8,
     defaultLiftType: 'compact',
     tagline: 'Elderly rider with cane/walker anchored along handrail (<=20 cm shift) with calm 8s cue.',
     liftFit: ['compact', 'standard'],
@@ -92,7 +118,8 @@ export const SCENARIO_CATALOG: ScenarioDefinition[] = [
     id: 'family_stroller',
     name: 'Family with Young Child & Stroller',
     shortName: 'Family & Stroller',
-    weight: 10,
+    milestoneTag: 'S1',
+    weight: 8,
     defaultLiftType: 'large',
     tagline: 'Bonded parent + child group kept together safely inward away from closing doors.',
     liftFit: ['standard', 'large'],
@@ -104,7 +131,8 @@ export const SCENARIO_CATALOG: ScenarioDefinition[] = [
     id: 'bulky_luggage_cart',
     name: 'Luggage, Fragile Model & Cart Rush',
     shortName: 'Luggage & Cart',
-    weight: 8,
+    milestoneTag: 'S1',
+    weight: 7,
     defaultLiftType: 'huge',
     tagline: '28" suitcases, HKUST(GZ) fragile architecture model (+20 cm VLM buffer), and utility cart.',
     liftFit: ['large', 'huge', 'standard'],
@@ -116,7 +144,8 @@ export const SCENARIO_CATALOG: ScenarioDefinition[] = [
     id: 'partial_compliance',
     name: 'Partial Compliance Stress Test',
     shortName: 'Partial Compliance',
-    weight: 7,
+    milestoneTag: 'S1',
+    weight: 6,
     defaultLiftType: 'standard',
     tagline: 'Stubborn phone-staring commuters refuse to move; solver re-routes compliant riders dynamically.',
     liftFit: ['standard', 'large', 'compact', 'huge'],
@@ -128,7 +157,8 @@ export const SCENARIO_CATALOG: ScenarioDefinition[] = [
     id: 'empty_light',
     name: 'Empty / Light Car',
     shortName: 'Light Car',
-    weight: 8,
+    milestoneTag: 'S1',
+    weight: 6,
     defaultLiftType: 'standard',
     tagline: 'Lightly occupied car — instant CLEAR ACCESS and maximum personal spacing.',
     liftFit: ['standard', 'compact', 'large', 'huge'],
@@ -139,14 +169,58 @@ export const SCENARIO_CATALOG: ScenarioDefinition[] = [
   {
     id: 'truly_full_wait_next',
     name: 'Truly Full / Compact Squeeze (Wait Next)',
-    shortName: 'Full — Wait Next',
+    shortName: 'S2.1 · Lobby Wait Next',
+    milestoneTag: 'S2.1',
+    isMilestoneFlagship: true,
     weight: 6,
     defaultLiftType: 'compact',
     tagline: 'Honest FULL — NEXT CAR signal on Lobby E-Ink before doors open awkwardly.',
     liftFit: ['compact', 'standard'],
-    moment: 'Peak hour',
+    moment: 'Scenario 2.1 · Lobby Full',
     hook: 'The first car is full. The lobby sign tells you to wait for the next.',
     takeaway: 'An honest "full" sign saved an awkward squeeze at the door.',
+  },
+  {
+    id: 'skip_full_onboard',
+    name: 'Scenario 2.1 — Full Car Stop Skipping (Onboard)',
+    shortName: 'S2.1 · Full Car Skip',
+    milestoneTag: 'S2.1',
+    isMilestoneFlagship: true,
+    weight: 8,
+    defaultLiftType: 'standard',
+    tagline: 'Packed cabin bypasses boarding-only hall calls while still honoring onboard destinations.',
+    liftFit: ['standard', 'compact', 'large'],
+    moment: 'Scenario 2.1 · Full Skip',
+    hook: 'Car is full: skips boarding Floor 7, still stops for onboard exit at Floor 4.',
+    takeaway: 'Skipped a pointless boarding stop while preserving onboard destinations.',
+  },
+  {
+    id: 'skip_empty_lobby',
+    name: 'Scenario 2.2 — Empty Waiting Area Cancel',
+    shortName: 'S2.2 · Empty Lobby Cancel',
+    milestoneTag: 'S2.2',
+    isMilestoneFlagship: true,
+    weight: 8,
+    defaultLiftType: 'standard',
+    tagline: 'External lobby camera detects caller walked away and cancels the unnecessary stop.',
+    liftFit: ['standard', 'large', 'compact'],
+    moment: 'Scenario 2.2 · Empty Lobby',
+    hook: 'Caller leaves Floor 7 early. External camera cancels the empty stop.',
+    takeaway: 'External lobby camera caught an empty hall and saved a wasted door cycle.',
+  },
+  {
+    id: 'jev_adaptive_75',
+    name: 'Scenario 3 — JEV Real-Time Adaptive Decision (75% Occ)',
+    shortName: 'S3 · JEV Adaptive 75%',
+    milestoneTag: 'S3',
+    isMilestoneFlagship: true,
+    weight: 9,
+    defaultLiftType: 'standard',
+    tagline: 'At 75% intermediate load, JEV skips low-benefit peak stops and stops + shifts for priority need.',
+    liftFit: ['standard', 'large', 'huge'],
+    moment: 'Scenario 3 · JEV 75%',
+    hook: 'At 75% full, JEV skips a peak stop, then stops & shifts for a wheelchair.',
+    takeaway: 'Real-time JEV balanced delay cost against priority boarding need.',
   },
 ];
 
@@ -325,12 +399,41 @@ export function generateScenarioConfig(options: GenerateScenarioOptions = {}): S
   const lobbyCompanions: RiderEntity[] = [];
   const midRideStops: MidRideStopEvent[] = [];
   let startsFullWaitNext = false;
+  let startsInCabin = false;
+  let playerSpawnCm: [number, number] | undefined;
+  let defaultCameraMode: ScenarioConfig['default_camera_mode'];
   let story = '';
 
   const stopFloorHigh = Math.max(4, startFloor - 2);
   const stopFloorLow = Math.max(2, stopFloorHigh - 3);
 
   switch (scenarioId) {
+    case 's1_no_intervention': {
+      if (!options.persona) playerPersona = 'commuter';
+      story = `10:15 AM Balanced Flow — Floor ${startFloor} (${spec.name}). Riders already stand neatly near side walls with wide doorway access — system stays silent with zero intervention.`;
+      initialCabin.push(
+        createNpcEntity({
+          archetype: 'commuter',
+          x_cm: 24,
+          y_cm: D - 26,
+          spec,
+          in_cabin: true,
+          compliant: true,
+          dest_floor: 1,
+        }),
+        createNpcEntity({
+          archetype: 'commuter',
+          x_cm: W - 24,
+          y_cm: D - 28,
+          spec,
+          in_cabin: true,
+          compliant: true,
+          dest_floor: 1,
+        }),
+      );
+      break;
+    }
+
     case 'empty_light': {
       story = `09:42 AM Quiet Morning — Floor ${startFloor} (${spec.name}). Nearly empty car approaching with maximum personal spacing.`;
       initialCabin.push(
@@ -852,6 +955,183 @@ export function generateScenarioConfig(options: GenerateScenarioOptions = {}): S
       }
       break;
     }
+
+    case 'skip_full_onboard': {
+      startsInCabin = true;
+      if (!options.persona) playerPersona = 'commuter';
+      playerSpawnCm = [Math.round(W * 0.5), Math.round(D * 0.78)];
+      story = `08:58 AM Packed Descent — Floor ${startFloor} (${spec.name}). Cabin is full: skips boarding-only Floor ${stopFloorHigh}, while preserving onboard rider exit at Floor ${stopFloorLow}.`;
+
+      const cols = liftType === 'compact' ? 2 : liftType === 'huge' ? 4 : 3;
+      const rows = liftType === 'compact' ? 3 : liftType === 'huge' ? 4 : 3;
+      let exitingRider: RiderEntity | null = null;
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const x = Math.round(24 + (c / Math.max(1, cols - 1)) * (W - 48));
+          const y = Math.round(28 + (r / Math.max(1, rows - 1)) * (D - 54));
+          // Keep the player's own standing pocket free
+          if (Math.hypot(x - playerSpawnCm[0], y - playerSpawnCm[1]) < 26) continue;
+          const isFrontExit = r === 0 && c === Math.floor(cols / 2) && !exitingRider;
+          const ent = createNpcEntity({
+            prefix: isFrontExit ? 'full_exit' : 'full_pax',
+            archetype: r === rows - 1 && c === 0 ? 'luggage' : 'commuter',
+            x_cm: x,
+            y_cm: y,
+            spec,
+            in_cabin: true,
+            compliant: true,
+            dest_floor: isFrontExit ? stopFloorLow : 1,
+          });
+          if (isFrontExit) exitingRider = ent;
+          initialCabin.push(ent);
+        }
+      }
+
+      midRideStops.push({
+        floor: stopFloorHigh,
+        title: `Floor ${stopFloorHigh} — Full Car Bypass (Boarding Only)`,
+        kind: 'skip_full',
+        exiting_rider_ids: [],
+        boarding_riders: [],
+        request_type: 'comfort',
+        pre_arrival_sec: 3,
+      });
+
+      if (exitingRider) {
+        midRideStops.push({
+          floor: stopFloorLow,
+          title: `Floor ${stopFloorLow} — Onboard Destination Preserved`,
+          kind: 'trapped_exit',
+          exiting_rider_ids: [exitingRider.id],
+          boarding_riders: [],
+          request_type: 'comfort',
+          pre_arrival_sec: 4,
+        });
+      }
+      break;
+    }
+
+    case 'skip_empty_lobby': {
+      startsInCabin = true;
+      defaultCameraMode = 'cutaway';
+      if (!options.persona) playerPersona = 'commuter';
+      playerSpawnCm = [Math.round(W * 0.34), Math.round(D * 0.68)];
+      story = `03:40 PM False Call — Floor ${startFloor} (${spec.name}). External lobby camera watches a caller walk away at Floor ${stopFloorHigh} and cancels the empty stop.`;
+      initialCabin.push(
+        createNpcEntity({
+          archetype: 'commuter',
+          x_cm: Math.round(W * 0.72),
+          y_cm: Math.round(D * 0.64),
+          spec,
+          in_cabin: true,
+          compliant: true,
+          dest_floor: 1,
+        }),
+        createNpcEntity({
+          archetype: 'commuter',
+          x_cm: Math.round(W * 0.28),
+          y_cm: Math.round(D * 0.38),
+          spec,
+          in_cabin: true,
+          compliant: true,
+          dest_floor: 1,
+        }),
+      );
+      midRideStops.push({
+        floor: stopFloorHigh,
+        title: `Floor ${stopFloorHigh} — External Camera Detects Empty Lobby`,
+        kind: 'skip_empty_lobby',
+        caller_leaves_before_arrival: true,
+        exiting_rider_ids: [],
+        boarding_riders: [],
+        request_type: 'comfort',
+        pre_arrival_sec: 3,
+      });
+      break;
+    }
+
+    case 'jev_adaptive_75': {
+      startsInCabin = true;
+      if (!options.persona) playerPersona = 'commuter';
+      playerSpawnCm = [Math.round(W * 0.52), Math.round(D * 0.8)];
+      story = `06:10 PM 75% Intermediate Load — Floor ${startFloor} (${spec.name}). JEV compares traffic, usable space, and delay cost: skips Floor ${stopFloorHigh}, then stops & shifts at Floor ${stopFloorLow}.`;
+
+      const slots: [number, number, RiderArchetype][] = [
+        [0.24, 0.28, 'commuter'],
+        [0.74, 0.26, 'commuter'],
+        [0.48, 0.34, 'commuter'],
+        [0.78, 0.56, 'luggage'],
+        [0.22, 0.76, 'commuter'],
+      ];
+      if (liftType === 'large' || liftType === 'huge') {
+        slots.push([0.82, 0.76, 'commuter']);
+      }
+      for (const [fx, fy, arch] of slots) {
+        initialCabin.push(
+          createNpcEntity({
+            archetype: arch,
+            x_cm: Math.round(W * fx),
+            y_cm: Math.round(D * fy),
+            spec,
+            in_cabin: true,
+            compliant: true,
+            dest_floor: 1,
+          }),
+        );
+      }
+
+      const skipJev = evaluateMockJevDecision({
+        occupancyPct: 76,
+        trafficLevel: 'peak',
+        usableSpaceCm: 48,
+        boardingNeedLabel: 'Bulky suitcase (Peak rush)',
+        boardingBenefitScore: 4.2,
+        onboardRiderCount: slots.length + 1,
+      });
+
+      const stopJev = evaluateMockJevDecision({
+        occupancyPct: 74,
+        trafficLevel: 'moderate',
+        usableSpaceCm: 76,
+        boardingNeedLabel: 'Wheelchair priority',
+        boardingBenefitScore: 9.4,
+        onboardRiderCount: slots.length + 1,
+      });
+
+      midRideStops.push(
+        {
+          floor: stopFloorHigh,
+          title: `Floor ${stopFloorHigh} — JEV Adaptive Skip (Peak Delay > Benefit)`,
+          kind: 'jev_adaptive',
+          jev_decision: skipJev,
+          exiting_rider_ids: [],
+          boarding_riders: [],
+          request_type: 'luggage',
+          pre_arrival_sec: 4,
+        },
+        {
+          floor: stopFloorLow,
+          title: `Floor ${stopFloorLow} — JEV Adaptive Stop + Wheelchair Shift`,
+          kind: 'jev_adaptive',
+          jev_decision: stopJev,
+          exiting_rider_ids: [],
+          boarding_riders: [
+            createNpcEntity({
+              archetype: 'wheelchair',
+              x_cm: doorCX,
+              y_cm: -75,
+              spec,
+              in_cabin: false,
+              dest_floor: 1,
+            }),
+          ],
+          request_type: 'wheelchair',
+          pre_arrival_sec: 5,
+        },
+      );
+      break;
+    }
   }
 
   return {
@@ -867,6 +1147,10 @@ export function generateScenarioConfig(options: GenerateScenarioOptions = {}): S
     initial_cabin_riders: initialCabin,
     mid_ride_stops: midRideStops,
     starts_full_wait_next: startsFullWaitNext,
+    starts_in_cabin: startsInCabin,
+    player_spawn_cm: playerSpawnCm,
+    default_camera_mode: defaultCameraMode,
+    milestone_tag: def.milestoneTag,
     vlm_tags: getMockVlmTagsForScenario(scenarioId),
   };
 }

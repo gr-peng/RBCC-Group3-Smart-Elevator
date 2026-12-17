@@ -63,9 +63,23 @@ export const CabinRadarCanvas: React.FC<CabinRadarCanvasProps> = ({
     ctx.fillStyle = '#121214';
     ctx.fillRect(0, 0, width, height);
 
-    // Lobby zone band below doors
+    // Lobby zone band below doors (+ External Lobby Camera sensing footprint when active)
+    const extState = telemetry.externalLobbyState ?? 'idle';
     ctx.fillStyle = '#252528';
     ctx.fillRect(originX - 18, doorLineY, cabinW + 36, padBottom);
+    if (extState !== 'idle') {
+      const [zMinX] = toPx(Math.max(0, spec.door_x_min_cm - 22), 0);
+      const [zMaxX] = toPx(Math.min(spec.width_cm, spec.door_x_max_cm + 22), 0);
+      const isCancelled = extState === 'departed_cancelled';
+      ctx.fillStyle = isCancelled ? 'rgba(16,185,129,0.22)' : 'rgba(245,158,11,0.24)';
+      ctx.fillRect(zMinX, doorLineY + 2, zMaxX - zMinX, padBottom - 4);
+      ctx.strokeStyle = isCancelled ? '#10b981' : '#f59e0b';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(zMinX, doorLineY + 2, zMaxX - zMinX, padBottom - 4);
+      ctx.fillStyle = isCancelled ? '#6ee7b7' : '#fcd34d';
+      ctx.font = 'bold 8px "JetBrains Mono", monospace';
+      ctx.fillText(isCancelled ? 'EXT CAM: EMPTY (CANCELLED)' : 'EXT CAM: WAITING', zMinX + 4, height - 6);
+    }
 
     // Cabin interior slate
     ctx.fillStyle = '#191a1d';
@@ -89,8 +103,14 @@ export const CabinRadarCanvas: React.FC<CabinRadarCanvasProps> = ({
       ctx.stroke();
     }
 
+    const standbyQuiet =
+      telemetry.phase === 'riding' ||
+      (telemetry.scenarioId === 's1_no_intervention' &&
+        telemetry.interventionMode === 'standby_no_intervention' &&
+        telemetry.shiftAssignments.length === 0);
+
     // Clear corridor polygon
-    if (telemetry.guidanceEnabled && telemetry.clearCorridorPoly.length >= 3) {
+    if (telemetry.guidanceEnabled && !standbyQuiet && telemetry.clearCorridorPoly.length >= 3) {
       ctx.fillStyle =
         telemetry.lobbyStatus === 'FULL'
           ? 'rgba(239,68,68,0.22)'
@@ -134,7 +154,7 @@ export const CabinRadarCanvas: React.FC<CabinRadarCanvasProps> = ({
     ctx.stroke();
 
     // Target shift arrows & rings
-    if (telemetry.guidanceEnabled) {
+    if (telemetry.guidanceEnabled && !standbyQuiet) {
       for (const sh of telemetry.shiftAssignments) {
         const [fx, fy] = toPx(sh.from_xy[0], sh.from_xy[1]);
         const [tx, ty] = toPx(sh.to_xy[0], sh.to_xy[1]);
@@ -197,11 +217,14 @@ export const CabinRadarCanvas: React.FC<CabinRadarCanvasProps> = ({
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // Subtle metric corner caption
-    ctx.fillStyle = 'rgba(242,241,236,0.75)';
+    // Subtle metric corner caption (stays left of top-right POV/RADAR pill)
+    ctx.fillStyle = 'rgba(242,241,236,0.78)';
     ctx.font = 'bold 9px "JetBrains Mono", monospace';
-    ctx.fillText(`${spec.width_cm}×${spec.depth_cm}cm`, 6, 11);
-    ctx.fillText(`CLR ${telemetry.metrics.doorway_clearance_cm}cm`, width - 66, 11);
+    ctx.fillText(
+      `${spec.width_cm}×${spec.depth_cm} · OCC ${telemetry.metrics.occupancy_pct}% · CLR ${telemetry.metrics.doorway_clearance_cm}cm`,
+      6,
+      11,
+    );
   }, [telemetry, width, height]);
 
   return (

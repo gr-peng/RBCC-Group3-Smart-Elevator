@@ -200,11 +200,20 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({ onClose }) => {
             }
             className="sm-focus mb-3 w-full border border-ink bg-white px-2 py-1.5 text-[13px]"
           >
-            {SCENARIO_CATALOG.map((sc) => (
-              <option key={sc.id} value={sc.id}>
-                {sc.moment} · {sc.shortName}
-              </option>
-            ))}
+            <optgroup label="Team Milestone Scenarios (Doc)">
+              {SCENARIO_CATALOG.filter((sc) => sc.isMilestoneFlagship).map((sc) => (
+                <option key={sc.id} value={sc.id}>
+                  {sc.shortName}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Additional 3D Edge Cases">
+              {SCENARIO_CATALOG.filter((sc) => !sc.isMilestoneFlagship).map((sc) => (
+                <option key={sc.id} value={sc.id}>
+                  {sc.moment} · {sc.shortName}
+                </option>
+              ))}
+            </optgroup>
           </select>
 
           <div className="mb-1 text-[12px] font-bold">Lift size</div>
