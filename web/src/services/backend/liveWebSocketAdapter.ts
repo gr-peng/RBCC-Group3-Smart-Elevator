@@ -3,7 +3,7 @@ import type { GenerateScenarioOptions } from '../../engine/scenarioGenerator';
 import type { PlayerPersona } from '../../types/contract';
 import { persona, scenarioBody, scenarioConfig, type Preset } from './liveContract';
 
-import { aiDemo, isNotebook, inspectProp, NotebookChannel, useVision } from './notebook';
+import { aiDemo, showcaseRoute, trackStop, isNotebook, inspectProp, NotebookChannel, useVision } from './notebook';
 
 type Status = 'connecting' | 'live_sim' | 'disconnected';
 
@@ -69,9 +69,12 @@ export class LiveWebSocketAdapter {
       if (body.scenario_id && body.lift_type && !this.fits[body.scenario_id]?.includes(body.lift_type)) {
         delete body.lift_type;
       }
+      const showcase = showcaseRoute && body.scenario_id === 4 && body.lift_type === 'large' &&
+        body.persona === 'comfort' && (body.floor ?? 10) >= 8;
+      useVision.setState({ showcase, comparison: null, events: [], action: '' });
       if (aiDemo) await inspectProp(controller.signal);
       if (controller.signal.aborted) return;
-      const data = await post<Preset>('scenario', body, controller.signal);
+      const data = await post<Preset>('scenario', showcase ? { ...body, showcase } : body, controller.signal);
       if (controller.signal.aborted) return;
       const config = scenarioConfig(data);
       this.preset = data;
@@ -109,6 +112,7 @@ export class LiveWebSocketAdapter {
           return;
         }
         this.frame = msg;
+        if (showcase) trackStop(msg);
         if (typeof msg.metrics.doorway_clear === 'boolean') {
           this.samples++;
           this.clear += Number(msg.metrics.doorway_clear);
@@ -135,10 +139,13 @@ export class LiveWebSocketAdapter {
     if (!this.preset) return false;
     this.send({ event: 'control_config', input_mode: 'sim', guidance_enabled: enabled, compliance_rate: rate });
     const { active, result } = useVision.getState();
-    const extra = aiDemo && active && player === 'luggage' && result?.provider === 'qwen'
+    const pickup = this.preset.hall_request.showcase && player === 'commuter';
+    const extra = aiDemo && active && (pickup || player === 'luggage') && result?.provider === 'qwen'
       ? result.extra_clearance_cm : 0;
     useVision.setState({ applied: extra });
-    return this.send({ ...this.preset.hall_request, request_type: persona(player), extra_clearance_cm: extra });
+    const { showcase, ...hall } = this.preset.hall_request;
+    return this.send({ ...hall, request_type: persona(player),
+      ...(pickup ? { showcase, pickup_extra_cm: extra } : { extra_clearance_cm: extra }) });
   }
 
   async report() {

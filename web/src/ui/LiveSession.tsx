@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { aiDemo, isNotebook, useVision } from '../services/backend/notebook';
+import { aiDemo, isNotebook, useVision, showcaseRoute } from '../services/backend/notebook';
 import { cases } from '../services/backend/liveContract';
 import { useGameStore } from '../store/useGameStore';
 import { params, useNetworkStore } from '../store/useNetworkStore';
@@ -16,6 +16,7 @@ export function LiveSession({ children }: { children: React.ReactNode }) {
     const scenarioId = cases[Number(params.get('case')) - 1] ?? 'vienna_door_hog';
     void useGameStore.getState().startNewRun({
       scenarioId, ...(aiDemo && scenarioId === 'two_way_exchange' ?
+        showcaseRoute ? { liftType: 'large' as const, persona: 'commuter' as const } :
         { liftType: 'standard' as const, persona: 'luggage' as const } : {}),
     });
     return () => live.disconnect();

@@ -1,7 +1,7 @@
 """Same-origin game window for a user's private Colab runtime.
 
-Keep the running GPU worker. Relay only game API routes to it and batch its
-existing local WebSocket frames over HTTPS for the notebook's port proxy.
+Keep the running GPU worker for inference. Use the game code in the same
+build as the UI, batching its Room frames for the notebook HTTPS proxy.
 """
 import asyncio
 import json
@@ -12,7 +12,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
-import websockets
+from main import Room, new_run
+from schemas import EVENT, Hall, Scenario
+from pydantic import ValidationError
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -30,35 +32,39 @@ class Bridge:
         self.touched = time.monotonic()
         self.lock = asyncio.Lock()
         self.seq = 0
-        self.ws = None
+        self.room = Room()
         self.task = asyncio.create_task(self.read())
 
     async def read(self):
+        out = asyncio.Queue(maxsize=4)
+        self.room.clients.add(out)
         try:
-            async with websockets.connect("ws://127.0.0.1:8000/ws/session/" + self.name) as ws:
-                self.ws = ws
-                async for raw in ws:
-                    frame = json.loads(raw)
-                    self.received.append(frame)
-                    self.changed.set()
-                    if time.monotonic() - self.touched > 90:
-                        break
+            while time.monotonic() - self.touched <= 90:
+                self.received.append(await out.get())
+                self.changed.set()
         finally:
-            self.ws = None
+            self.room.clients.discard(out)
+            self.room.loop.cancel()
             self.changed.set()
             sessions.pop(self.name, None)
 
     async def exchange(self, packet):
         self.touched = time.monotonic()
         async with self.lock:
-            if not self.ws:
-                await asyncio.wait_for(self.changed.wait(), 4)
-            if self.ws is None:
+            if self.task.done():
                 raise HTTPException(503, "Session ended")
             number = packet["n"]
             if number > self.seq:
-                for command in packet["commands"]:
-                    await self.ws.send(json.dumps(command, allow_nan=False))
+                async with self.room.lock:
+                    for command in packet["commands"]:
+                        try:
+                            event = EVENT.validate_python(command)
+                            if isinstance(event, Hall) and event.session_id not in (None, self.name):
+                                raise ValueError("Mismatched session")
+                            self.room.game.handle(event)
+                        except ValueError as exc:
+                            msg = "Invalid event" if isinstance(exc, ValidationError) else str(exc)
+                            self.received.append({"event":"error", "message":msg})
                 self.seq = number
             if not self.received:
                 await asyncio.wait_for(self.changed.wait(), 4)
@@ -115,6 +121,13 @@ async def ask(kind: str, request: Request):
     raw = await request.body()
     if len(raw) > 410000:
         raise HTTPException(413)
+    if kind == "scenario":
+        try:
+            options = Scenario.model_validate_json(raw)
+        except ValidationError:
+            raise HTTPException(422, "Invalid scenario") from None
+        if options.showcase:
+            return await new_run(options)
     res = await app.state.api.post("/api/ai/" + kind, content=raw,
                                    headers={"Content-Type":"application/json"})
     return Response(res.content, res.status_code, media_type="application/json")

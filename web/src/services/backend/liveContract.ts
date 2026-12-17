@@ -49,7 +49,8 @@ function avatar(r: Preset['riders'][number] & Partial<Rider>, i: number): RiderE
     id: r.id, archetype, cls: archetype === 'wheelchair' ? 'wheelchair' :
       spec.hallRequestType === 'luggage' ? 'luggage' : 'person',
     source: 'sim', x_cm: r.x_cm, y_cm: r.y_cm, radius_cm: r.radius_cm ?? spec.radius_cm,
-    in_cabin: true, dest_floor: r.destination, compliant: r.compliant, group_id: r.group_id ?? undefined,
+    in_cabin: r.y_cm >= 0, yaw_rad: r.action === 'board' || r.action === 'wait' ? Math.PI : undefined,
+    dest_floor: r.destination, compliant: r.compliant, group_id: r.group_id ?? undefined,
     staring_phone: !r.compliant && archetype === 'commuter', exiting_now: r.action === 'exit',
     color_variant: Number(r.id.split('_').pop()) || i,
   };
@@ -86,7 +87,8 @@ export function guidance(f: Frame): GuidanceFrame {
       const target = f.shift_assignments.find(a => a.rider_id === r.id)?.to_xy;
       return { ...avatar(r, i), target_x_cm: target?.[0], target_y_cm: target?.[1] };
     }),
-    shift_assignments: f.shift_assignments, incoming_spot: f.incoming_spot,
+    shift_assignments: f.shift_assignments, incoming_spot: f.incoming_spot && f.phase !== 'boarding' && f.riders.some(r => r.id === 'player')
+      ? { ...f.incoming_spot, label: 'BOARD HERE' } : f.incoming_spot,
     clear_corridor_poly: f.exit_id ? [] : f.clear_corridor_poly,
     exit_corridor_poly: f.exit_id ? f.clear_corridor_poly : undefined,
     privacy_blob_grid: null,

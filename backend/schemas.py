@@ -63,6 +63,7 @@ class Solve(Strict):
 
 
 class Scenario(Strict):
+    showcase: bool = False
     scenario_id: Case | None = None
     seed: int | None = None
     lift_type: Lift | None = None
@@ -72,6 +73,8 @@ class Scenario(Strict):
 
 
 class Hall(Strict):
+    showcase: bool = False
+    pickup_extra_cm: Buffer = 0
     event: Literal["hall_request"]
     session_id: Name | None = None
     floor: int = Field(ge=2, le=12)

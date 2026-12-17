@@ -34,6 +34,10 @@ class Game:
         self.distance = 0
         self.waited = False
         self.round = None
+        self.showcase = False
+        self.pickup_extra = 0
+        self.comparison = None
+        self.hold = 0.
 
     def handle(self, event):
         if isinstance(event, Control):
@@ -55,12 +59,16 @@ class Game:
             opts = Scenario(seed=event.seed if event.seed is not None else self.seed,
                             scenario_id=event.scenario_id or self.case or 1,
                             lift_type=event.lift_type or self.lift,
-                            persona=event.request_type, compliance_rate=self.rate)
+                            persona=event.request_type, compliance_rate=self.rate, showcase=event.showcase)
             if opts.lift_type and opts.lift_type not in FITS[opts.scenario_id-1]:
                 raise ValueError("Unsupported lift and scenario pair")
             # Direct calls can also start from lower floors.
             spec = scenario(opts.model_copy(update={"floor":event.floor}))
             self.round = spec
+            self.showcase = event.showcase
+            self.pickup_extra = event.pickup_extra_cm if event.showcase else 0
+            self.comparison = None
+            self.hold = 0.
             self.cabin = LIFTS[spec["lift_type"]]
             self.floor, self.target_floor = event.floor, 1
             self.kind, self.extra = event.request_type, event.extra_clearance_cm
@@ -118,6 +126,8 @@ class Game:
         self.queue = list(queue)
         self.phase = "pre_arrival"
         self.remaining = 8. if self.current_kind() == "elderly" else 6.
+        if self.showcase:
+            self.remaining = 6. if self.floor == 7 else 2.5
         self.start_task()
 
     def start_task(self):
@@ -136,13 +146,27 @@ class Game:
         self.remaining = 1.
         self.invalidate()
 
+    def buffer(self):
+        if self.exiting:
+            return self.people[self.exiting[0]].extra_clearance_cm
+        if self.queue == ["player"]:
+            return self.extra
+        return self.pickup_extra if self.current_kind() == "luggage" else 0
+
     def replan(self):
         riders = list(self.people.values())
         req = Solve(lift_type=self.round["lift_type"], riders=riders,
                     request_type=self.current_kind(), guidance_enabled=self.guidance,
                     exit_id=self.exiting[0] if self.exiting else None,
-                    extra_clearance_cm=self.extra if self.queue==["player"] else 0)
+                    extra_clearance_cm=self.buffer())
         self.plan = solve(req)
+        # Compare the exact same snapshot before anybody moves, not two different rides.
+        if self.showcase and self.floor == 7 and self.comparison is None and self.queue == ["luggage"]:
+            base = solve(req.model_copy(update={"extra_clearance_cm":0}))
+            def measure(p):
+                return dict(lane_cm=p["lane_width_cm"], status=p["lobby_status"],
+                            move_cm=sum(a["shift_cm"] for a in p["shift_assignments"]))
+            self.comparison = dict(base=measure(base), actual=measure(self.plan))
         shifts = self.plan["shift_assignments"]
         for s in shifts:
             a = self.people[s["rider_id"]]
@@ -152,6 +176,8 @@ class Game:
                 return
         self.moves = {s["rider_id"]:s for s in shifts if s["rider_id"]!="player"}
         self.duration = max([s["shift_cm"]/self.people[i].shape.speed for i,s in self.moves.items()] or [.01])
+        if self.showcase and self.moves:
+            self.duration = max(self.duration, 1.5)
         self.progress = 0.
 
     def move(self, dt):
@@ -168,11 +194,27 @@ class Game:
             self.invalidate()
             self.replan()
 
+    def approaching(self):
+        # Keep the waiting parent to the side of the exiting traveler.
+        x = self.cabin.width/2 if self.floor == 7 else self.cabin.width-15
+        return Rider(id=f"pickup_{self.serial+1}", persona=self.queue[0], x_cm=x, y_cm=-115,
+                     destination=4 if self.floor == 7 else 1,
+                     extra_clearance_cm=self.pickup_extra if self.queue[0] == "luggage" else 0)
+
     def begin_walk(self):
         path = list(self.plan["lane_path_cm"])
         if self.exiting:
             i = self.exiting[0]
             path.reverse()
+            if self.showcase:
+                path.append((path[-1][0],-140))
+        elif self.showcase:
+            a = self.approaching()
+            self.serial += 1
+            i = a.id
+            a.compliant = compliance(self.round["seed"],a,self.rate)
+            self.people[i] = a
+            path = [a.xy, (path[0][0],a.y_cm), *path]
         else:
             self.serial += 1
             i = f"pickup_{self.serial}"
@@ -185,7 +227,7 @@ class Game:
     def walk_step(self, dt):
         i, path = self.walk
         a = self.people[i]
-        budget = dt*a.shape.speed
+        budget = dt*(58 if self.showcase else a.shape.speed)
         while path and budget > 0:
             p,q = a.xy,path[0]
             d = math.dist(p,q)
@@ -205,6 +247,8 @@ class Game:
                 outcome = "boarded"
             self.log.append(dict(floor=self.floor, id=i, kind=a.persona, result=outcome))
             self.walk = None
+            if self.showcase:
+                self.hold = .6 if self.queue else 1.4
             self.start_task()
 
     def advance(self, dt):
@@ -231,6 +275,9 @@ class Game:
                 self.prepare([],["player"])
                 self.replan()
             return
+        if self.hold > 0:
+            self.hold -= dt
+            return
         if self.walk:
             self.walk_step(dt)
             if not self.walk and (self.queue or self.exiting):
@@ -241,7 +288,7 @@ class Game:
             return
         if self.plan is None:
             self.replan()
-        if self.moves:
+        if self.moves and not (self.showcase and self.remaining > 3.5):
             self.move(dt)
         status = self.plan["lobby_status"]
         if self.phase == "pre_arrival":
@@ -253,6 +300,9 @@ class Game:
                 return
             self.phase = "exchange" if "player" in self.people else "boarding"
             self.grace = 5.
+            if self.showcase and self.phase == "exchange":
+                self.hold = 1.1  # let the doors finish opening
+                return
         if self.phase == "boarding" and status == "FULL":
             self.waited = True
             self.phase, self.remaining = "wait_next", 12.
@@ -262,8 +312,10 @@ class Game:
             elif status == "FULL" or self.grace <= 0:
                 self.log.append(dict(floor=self.floor,kind=self.current_kind(),result="blocked"))
                 if self.exiting:
-                    self.exiting.clear()
-                    self.queue.clear()
+                    # A failed exit used to erase the whole stop. Try the next
+                    # exit and re-solve queued entries with the blocked rider
+                    # still occupying their real position.
+                    self.exiting.pop(0)
                 else:
                     self.queue.pop(0)
                 self.start_task()
@@ -306,4 +358,8 @@ class Game:
                  player_view=dict(yaw_rad=self.yaw,pitch_rad=self.pitch),
                  telemetry=dict(npc_shift_cm=round(self.distance,1), boarded_first_car=(
                      not self.waited if "player" in self.people else None), events=list(self.log)))
+        if self.showcase:
+            f["comparison"] = self.comparison
+            if self.queue and self.queue[0] != "player" and (not self.walk or self.exiting):
+                f["riders"].append(self.approaching().wire("wait"))
         return f

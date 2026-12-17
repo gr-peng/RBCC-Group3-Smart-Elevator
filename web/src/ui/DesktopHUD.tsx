@@ -1,3 +1,4 @@
+import { useVision } from '../services/backend/notebook';
 import { VisionPanel } from './VisionPanel';
 import { useNetworkStore } from '../store/useNetworkStore';
 import React, { useCallback, useState } from 'react';
@@ -68,7 +69,24 @@ const BottomActionPill: React.FC = () => {
   const pressInteriorFloor = useGameStore((s) => s.pressInteriorFloor);
   const pressDoorControl = useGameStore((s) => s.pressDoorControl);
 
+  const showcase = useVision(s => s.showcase);
+  const stopAction = useVision(s => s.action);
+  React.useEffect(() => {
+    if (!showcase || phase !== 'doors_open' || snapTarget || paused) return;
+    const timer = window.setTimeout(() => pressInteriorFloor(1), 850);
+    return () => window.clearTimeout(timer);
+  }, [showcase, phase, snapTarget, paused, playerInCabin, pressInteriorFloor]);
+
   if (phase === 'debrief') return null;
+  if (showcase && !paused && phase === 'lobby') return (
+    <button type="button" onClick={() => selectHallRequest('comfort')}
+      className="sm-btn sm-action pointer-events-auto flex items-center gap-3 px-5 py-3 text-[15px] font-bold">
+      <ArrowDown className="h-5 w-5" /> Start demo ride <kbd className="sm-key">E</kbd>
+    </button>
+  );
+  if (showcase && !paused && phase === 'doors_open') return (
+    <div className="sm-surface-dark px-4 py-3 text-sm font-bold">Boarding at F10 · Next stop F7</div>
+  );
 
   if (paused) {
     return (
@@ -250,7 +268,7 @@ const BottomActionPill: React.FC = () => {
       </div>
     );
   } else if (phase === 'mid_ride_shift') {
-    const callout = activeStopEvent ? describeStopEvent(activeStopEvent) : 'Mid-ride stop';
+    const callout = showcase && stopAction ? 'F' + currentFloor + ' · ' + stopAction : activeStopEvent ? describeStopEvent(activeStopEvent) : 'Mid-ride stop';
     if (nextKind === 'shift') {
       content = (
         <button

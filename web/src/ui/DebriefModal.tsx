@@ -1,3 +1,5 @@
+import { LaneComparison } from './VisionPanel';
+import { useVision } from '../services/backend/notebook';
 import { useNetworkStore } from '../store/useNetworkStore';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -40,6 +42,7 @@ export const DebriefModal: React.FC<DebriefModalProps> = ({ onClose }) => {
   const debrief = useGameStore((s) => s.debrief);
   const backtest = useGameStore((s) => s.backtest);
   const autoLoopEnabled = useGameStore((s) => s.autoLoopEnabled);
+  const showcase = useVision(s => s.showcase);
   const debriefAutoRestartSec = useGameStore((s) => s.debriefAutoRestartSec);
   const restartTotalSec = useGameStore((s) => s.restartTotalSec);
   const autoRestartPaused = useGameStore((s) => s.autoRestartPaused);
@@ -189,6 +192,7 @@ export const DebriefModal: React.FC<DebriefModalProps> = ({ onClose }) => {
                 <p className="text-[14px] leading-relaxed text-ink">
                   {debrief?.summary ?? def.takeaway}
                 </p>
+                {showcase && <LaneComparison />}
               </div>
 
               {/* Compact 4-Stat Metric Strip */}
@@ -353,7 +357,7 @@ export const DebriefModal: React.FC<DebriefModalProps> = ({ onClose }) => {
                 onClick={() => restartNow()}
                 className="sm-btn sm-action flex items-center gap-2 px-4 py-2 text-[13px] font-bold text-ink"
               >
-                <span>Next Ride Now</span>
+                <span>{showcase ? 'Replay setup' : 'Next Ride Now'}</span>
                 <ArrowRight className="h-4 w-4" />
               </button>
             </div>

@@ -1,3 +1,4 @@
+import { useVision } from '../services/backend/notebook';
 import { create } from 'zustand';
 import { getLiftSpec, type LiftClassId } from '../engine/liftSpecs';
 import {
@@ -524,7 +525,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     if (f.phase !== 'arrived') return;
     const token = runToken;
     const total = f.telemetry.npc_shift_cm;
-    const headline = f.telemetry.boarded_first_car ? 'Boarded the first car' : 'Boarded the next car';
+    const count = (result: string) => f.telemetry.events.filter(e => e.result === result).length;
+    const headline = useVision.getState().showcase ?
+      count('boarded') + ' NPCs boarded · ' + count('exited') + ' exited' + (count('blocked') ? ' · ' + count('blocked') + ' blocked' : '') :
+      f.telemetry.boarded_first_car ? 'Boarded the first car' : 'Boarded the next car';
     const outcomes = f.telemetry.events.map(e => {
       const rider = e.kind === 'comfort' ? 'rider' : e.kind + ' rider';
       return 'F' + e.floor + ' · ' + rider + ' ' + (e.result === 'blocked' ? 'could not pass' : e.result) + '.';
@@ -1611,7 +1615,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       const req = reqOverride ?? state.hallRequestSelected ?? personaToHallRequest(state.playerPersona);
       if (live) {
         if (state.restartPending || useNetworkStore.getState().connectionStatus !== 'live_sim') return;
-        const playerPersona = selectedPlayer(state.playerPersona, req);
+        const playerPersona = useVision.getState().showcase ? 'commuter' : selectedPlayer(state.playerPersona, req);
         if (playerPersona === 'wheelchair' && state.liftType === 'compact') {
           state.showToast('A wheelchair needs a wider doorway. Choose a larger lift.');
           return;

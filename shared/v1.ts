@@ -10,7 +10,7 @@ export const threeToCm = (x:number,z:number,w=160,d=140): XY =>
 export interface HallRequestEvent {
   event:"hall_request"; floor:number; direction:"down"; request_type:Persona;
   session_id?:string; timestamp_ms?:number; scenario_id?:number; seed?:number;
-  lift_type?:LiftType; extra_clearance_cm?:number;
+  lift_type?:LiftType; extra_clearance_cm?:number; showcase?:boolean; pickup_extra_cm?:number;
 }
 export interface ControlConfig {
   event:"control_config"; input_mode?:"sim"; guidance_enabled?:boolean;
@@ -24,9 +24,11 @@ export interface Rider {
   id:string; cls:string; persona:Persona; x_cm:number; y_cm:number; source:"sim";
   radius_cm:number; width_cm:number; depth_cm:number; compliant:boolean; stubborn:boolean;
   group_id:string|null; extra_clearance_cm:number; destination:number;
-  action:"idle"|"player"|"step"|"refuse"|"exit"|"board";
+  action:"idle"|"player"|"step"|"refuse"|"exit"|"board"|"wait";
 }
+export type LanePlan = { lane_cm: number; move_cm: number; status: "CLEAR"|"SHIFTING"|"FULL" };
 export interface GuidanceFrame {
+  comparison?: { base: LanePlan; actual: LanePlan } | null;
   event:"guidance_frame"; source:"sim"; seq:number; timestamp_ms:number;
   solver_latency_ms:number; floor:number; lift_type:LiftType; scenario_id:number|null;
   phase:"idle"|"pre_arrival"|"boarding"|"select_floor"|"travel"|"exchange"|"arrived"|"incompatible"|"wait_next";

@@ -51,7 +51,18 @@ def scenario(options):
             stops.append(dict(floor=level, boarding=list(arrivals),
                               exiting=[a.id for a in riders if a.destination == level]))
 
-    if case == 1:
+    # The pitch route is opt-in. Preserve the original ten training scenarios.
+    if options.showcase:
+        if (case, lift, persona) != (4, "large", "comfort") or floor < 8:
+            raise ValueError("The two-stop demo needs a commuter in the large lift above F7")
+        title = "Make room at the door"
+        # Two 50 cm commuters leave a 75 cm opening between their shoulders.
+        add(m-62.5,40)
+        add(m+62.5,40)
+        stop(7,"luggage")
+        stop(4,"stroller")
+        stops[-1]["exiting"] = ["pickup_1"]
+    elif case == 1:
         if rng.randrange(2) and lift != "compact" and persona == "comfort":
             add(25,d-25)
     elif case in (2,9):
@@ -90,10 +101,10 @@ def scenario(options):
                 add(x,y)
     if not stops:
         stop(rng.randint(2,max(2,floor-1)),"comfort")
-    if floor >= 8 and stops[-1]["floor"] >= 4 and rng.random() < .35:
+    if not options.showcase and floor >= 8 and stops[-1]["floor"] >= 4 and rng.random() < .35:
         stop(2,"elderly")
     return dict(scenario_id=case, title=title, lift_type=lift, cabin_cm=c._asdict(),
                 seed=seed, floor=floor, persona=persona, compliance_rate=options.compliance_rate,
                 riders=[a.model_dump() for a in riders], stops=stops,
                 hall_request=dict(event="hall_request", floor=floor, direction="down",
-                                  request_type=persona, seed=seed, scenario_id=case, lift_type=lift))
+                                  request_type=persona, **({"showcase":True} if options.showcase else {}), seed=seed, scenario_id=case, lift_type=lift))

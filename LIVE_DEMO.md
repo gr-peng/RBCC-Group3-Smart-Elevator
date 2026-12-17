@@ -62,8 +62,12 @@ from google.colab import output
 output.serve_kernel_port_as_window(8765, anchor_text="Play Space Matters")
 ```
 
-网页通过 Colab 的临时窗口访问本机服务。该窗口使用 HTTPS 批量传输帧，后端仍使用 /ws/session。未连接外部隧道，关停运行时会让体验链接失效。该入口只提供游戏和推理，跨设备管理看板仍使用 Vite 启动方式。
+网页通过 Colab 的临时窗口访问本机服务。该窗口使用 HTTPS 批量传输帧，8765 负责新版仿真，复用 WebSocket 版本的 Room，8000 只需保留已预热的模型服务和目录接口。未连接外部隧道，关停运行时会让体验链接失效。该入口只提供游戏和推理，跨设备管理看板仍使用 Vite 启动方式。
 
-默认演示使用第 4 个场景、标准轿厢、种子 42、行李乘客，关闭超时自动操作。在呼梯前用 Vision buffer 切换是否应用视觉结果。输入为笔记本中同一张 336 像素游戏道具图，无摄像头调用。Qwen3-VL 识别物品，服务端规则将类别映射为额外占位，几何求解器计算路线和移动。没有 Qwen 返回时面板明确显示停用，不会用兜底结果代替模型。不开启额外占位时，两名乘客各挪 35 cm，通道宽 75 cm。返回 Suitcase 对应 10 cm 额外占位，两人各挪 45 cm，通道宽 80 cm。该演示说明输入对规划的影响，不能证明某个距离是现实安全阈值。
+默认使用第 4 个场景的固定演示路线，种子 42、大轿厢、普通乘客、全员配合。桌面打开 Cutaway，保持 Guidance 开启。点击 Start demo ride 或按一次 E 即可走完整程。
 
-在两个服务启动时运行 `python tests/test_colab_bridge.py` 检查 HTTP 和本机 WebSocket 的数据往返。该脚本独立检验 0 和 10 cm 两组几何输入，真实模型来源须另外核对响应中的 provider。普通 Vite 游戏也可访问 `/?backend=live&ai=1&case=4&view=cutaway&assist=0&loop=0`。
+1. 玩家从 10 楼上车，站在后排。7 楼门外有一名带行李箱的乘客。左侧面板显示对同一帧做的两次规划。Base 使用行李预设，Vision 使用 Qwen3-VL 对 336 像素游戏道具图的识别结果。无摄像头调用，模型不可用时会明确标明。
+2. 门口原有间隙 75 cm。识别为 Suitcase 后，规则为行李增加 10 cm 占位，规划器要求 80 cm 通道。左侧乘客移开 17.5 cm，行李乘客走进来。4 楼该乘客先下，推婴儿车的人再进来。1 楼复盘展示真实的上下车记录。
+3. 点击 Replay setup，在呼梯前关闭 Vision buffer。7 楼通道要求回到 75 cm，此时不用让路，4 楼婴儿车到来时才需要挪位。两组均可通行。演示展示了识别对决策时机的影响，无法据此证明现实中的通行率或安全性。要回到标准轿厢、玩家带行李的旧场景，可在 Colab 游戏地址后添加 `?showcase=0`。
+
+在两个服务启动时运行 `python tests/test_colab_bridge.py` 检查 HTTP 帧、进出次序和终点。该脚本独立检验 0 和 10 cm 两组几何输入，真实模型来源须另外核对响应中的 provider。普通 Vite 游戏也可访问 `/?backend=live&ai=1&case=4&view=cutaway&assist=0&loop=0`。

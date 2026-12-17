@@ -1,3 +1,4 @@
+import type { GuidanceFrame } from '../../../../shared/v1';
 import { create } from 'zustand';
 import { suitcase } from './suitcase';
 
@@ -10,9 +11,34 @@ if (isNotebook) {
 }
 export const aiDemo = demoParams.get('ai') === '1' && demoParams.get('backend') === 'live';
 
+export const showcaseRoute = aiDemo && demoParams.get('case') === '4' && demoParams.get('showcase') !== '0';
+
 type Result = { provider: string; object_label: string; extra_clearance_cm: number; fallback_reason?: string };
-type Vision = { result?: Result; active: boolean; applied: number; busy: boolean; elapsed: number; reason?: string };
+type Vision = {
+  showcase?: boolean;
+  comparison?: GuidanceFrame['comparison'];
+  events?: GuidanceFrame['telemetry']['events'];
+  action?: string;
+  result?: Result; active: boolean; applied: number; busy: boolean; elapsed: number; reason?: string };
 export const useVision = create<Vision>(() => ({ active: true, applied: 0, busy: false, elapsed: 0 }));
+
+export function trackStop(f: GuidanceFrame) {
+  const walking = f.riders.find(r => r.action === 'exit' || r.action === 'board');
+  const last = f.telemetry.events[f.telemetry.events.length - 1];
+  const waiting = f.riders.find(r => r.action === 'wait');
+  const rider = walking || waiting;
+  const name = rider?.persona === 'stroller' ? 'Stroller' : 'Traveler';
+  const action = walking ? name + (walking.action === 'exit' ? ' leaving the lift' : ' boarding')
+    : f.lobby_status === 'FULL' ? 'No clear route'
+    : f.lobby_status === 'SHIFTING' ? 'Opening a wider lane'
+    : f.exit_id ? 'Let the traveler exit first'
+    : waiting ? name + ' waiting · lane clear'
+    : last ? (last.kind === 'stroller' ? 'Stroller' : 'Traveler') + ' ' + last.result : '';
+  const state = useVision.getState();
+  if (state.action !== action || !state.comparison && f.comparison || state.events?.length !== f.telemetry.events.length) {
+    useVision.setState({ comparison: f.comparison, events: f.telemetry.events, action });
+  }
+}
 
 export async function inspectProp(signal: AbortSignal) {
   const started = performance.now();
@@ -37,7 +63,7 @@ export async function inspectProp(signal: AbortSignal) {
 }
 
 // Colab window URLs support ordinary HTTPS. Keep one ordered stream and at most one
-// request in flight. The bridge forwards our events to the existing FastAPI socket.
+// request in flight. The bridge uses the same FastAPI room as the WebSocket endpoint.
 export class NotebookChannel {
   readyState: number = 0;
   onmessage?: (evt: { data: string }) => void;

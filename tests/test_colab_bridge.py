@@ -36,3 +36,27 @@ for extra in (0, 10):
     assert peak == 35 + extra, (peak, extra)
     assert frame["incoming_spot"]["corridor_width_cm"] == 75 + extra/2
     print("PASS", extra, peak, frame["incoming_spot"], flush=True)
+
+# Drive the actual two-stop route over batched HTTPS, including the player's one-click pose.
+options = dict(scenario_id=4, seed=42, floor=10, persona="comfort", lift_type="large",
+               compliance_rate=1, showcase=True)
+route = client.post("/api/ai/scenario", json=options).raise_for_status().json()
+assert [s["floor"] for s in route["stops"]] == [7, 4]
+packet = [route["control_config"], dict(route["hall_request"], pickup_extra_cm=10)]
+url = "/api/play/sm-test-" + str(time.time_ns())
+sent = False
+for n in range(1, 410):
+    batch = client.post(url, json=dict(n=n, commands=packet)).raise_for_status().json()
+    packet = []
+    f = batch["frames"][-1]
+    if not sent and f["phase"] == "boarding":
+        x, y = f["lane_path_cm"][-1]
+        packet = [dict(event="player_state",in_cabin=True,x_cm=x,y_cm=y,pressed_floor=1)]
+        sent = True
+    if f["phase"] == "arrived":
+        break
+    time.sleep(.15)
+assert f["phase"] == "arrived" and f["floor"] == 1
+assert [e["result"] for e in f["telemetry"]["events"]] == ["boarded","exited","boarded"]
+assert f["comparison"]["actual"]["move_cm"] == 17.5
+print("PASS", f["comparison"], f["telemetry"]["events"])
