@@ -21,7 +21,7 @@ Instead of blocking the sprint on external Blender modeling or shipping heavy 20
 
 1. **Tier 1 (Active Core) — Parametric Procedural 3D Modeling in Three.js (`1 unit = 1 meter`):**
    - Every architectural element, hardware fixture, avatar, and prop is built parametrically in TypeScript using Three.js geometry primitives (`BoxGeometry`, `CylinderGeometry`, `CapsuleGeometry`, `SphereGeometry`, `TorusGeometry`, `RoundedBoxGeometry`, `TubeGeometry`, `ExtrudeGeometry`, `ShapeGeometry`) paired with procedural `CanvasTexture` PBR maps (brushed steel roughness/bump, micro-grain concrete, live E-Ink & LED matrix displays, Swiss pictograms) and custom GLSL floor-projection shaders.
-   - **Millimeter-Exact Solver Alignment:** Because models are generated directly in real metric meters, the `1.60 m × 1.40 m × 2.30 m` cabin, `0.90 m` doorway (`x ∈ [-0.45, +0.45]`), `0.75 m × 1.10 m` wheelchair chassis, button panel height (`0.95–1.45 m`), and eye heights (`1.62 m` standing vs. `1.15 m` wheelchair) match `localSolver.ts` and `Plan 03`'s `cmToThree()` coordinates with **zero scale or pivot mismatch**.
+   - **Parametric Multi-Lift & Millimeter-Exact Solver Alignment:** Because cabin dimensions, door spans, floor grids, handrails, lighting coves, and avatars are generated parametrically in real metric meters from `LiftClassSpec`, switching between a **Compact (`1.10 × 1.30 m`)**, **Standard (`1.60 × 1.40 m`)**, **Large (`2.10 × 1.60 m`)**, or **Huge (`2.40 × 2.20 m`)** elevator automatically rebuilds the exact 3D cabin geometry, doorway width (`0.80–1.30 m`), `10 cm` floor grid seams, and `localSolver.ts` occupancy matrix with **zero scale or pivot mismatch**!
 2. **Tier 2 (Optional Drop-In Edge) — `.glb` / `.gltf` Asset Upgrade Slots (`ModelSlot.tsx`):**
    - Every avatar and hero prop renders through a lightweight `ModelSlot` wrapper backed by a manifest (`src/scene/models/assetManifest.ts`).
    - If the team later exports custom models from **Blender**, **Tripo3D/Meshy**, or CC0 libraries into `web/public/models/*.glb`, toggling an entry in the manifest loads it via `useGLTF` (with automatic bounding-box metric scaling, `y = 0` floor-pivot grounding, and Draco support) while seamlessly falling back to the procedural Three.js model whenever no `.glb` is present.
@@ -30,70 +30,90 @@ Instead of blocking the sprint on external Blender modeling or shipping heavy 20
 
 | 3D Asset Group | Module (`src/scene/models/`) | Exact Procedural Geometry & Materials | Detail & Animation Notes |
 | :--- | :--- | :--- | :--- |
-| **Elevator Cabin (`1.60 × 1.40 × 2.30 m`)** | `CabinArchitecture.tsx` | Brushed anodized steel panels (`metalness: 0.65`, `roughness: 0.35`, procedural horizontal grain `CanvasTexture`), `#161616` slate floor with `10 cm` `16 × 14` grid seams, black tubular steel handrail (`CylinderGeometry` + brackets at `y = 0.90 m`), recessed light cove ceiling, rear upper mirror strip (`roughness: 0.12`), bi-parting sliding doors (`0.90 m` clear opening), and centered **Ceiling ToF Sensor Puck**. | Front/ceiling walls automatically switch to translucent architectural wireframe/glass in `3/4 Cutaway` and `Overhead ToF` views so the audience sees inside unobstructed. |
-| **Multi-Floor Lobby (`Z > +0.70 m`)** | `LobbyArchitecture.tsx` | Warm `#F2F1EC` procedural concrete floor & walls, dark steel hoistway portal frame, bench/column accents, live stenciled Swiss **Floor Supergraphic** (`01`–`12`) and overhead LED direction transom via dynamic `CanvasTexture`. | Updates floor number and direction chevron (`▼`/`▲`) dynamically at every stop (`F12 → F1`). |
-| **Interactive Hardware Fixtures** | `HardwareFixtures.tsx` | **Lobby Hall Call Button** (`RoundedBoxGeometry` + `#FAF089` halo), **Anonymous 3-Icon Hall Pad** (angled black capacitive console with 3 raised backlit pictogram tiles), **Lobby E-Ink Strip** (matte zero-glare dynamic `CanvasTexture`), and **Interior COP (`F1–F12`, `Open`, `Close`)** at wheelchair-reachable height on the right front wall. | All interactive controls support desktop mouse raycast, keyboard `E`, Bluetooth VR trigger, touch tap, and `1.2 s` VR Gaze Dwell. |
-| **Everyday Commuter Avatar (`r = 25 cm`)** | `AvatarModels.tsx` | Multi-part articulated architectural silhouette (bevelled torso, shoulder yoke, minimalist sphere head with directional gaze visor notch, swinging arms & legs, optional `RoundedBoxGeometry` backpack, muted Swiss garment tones). | Smooth idle breathing, walking stride bob, yaw turn toward movement, and a distinct **phone-staring head-down pose** (holding a subtle glowing phone tile) for non-compliant stubborn NPCs! |
-| **Luggage & Fragile Architecture Model (`45 × 35 cm`)** | `PropModels.tsx` | **28" Hardshell Suitcase** (ribbed `RoundedBoxGeometry`, corner bumpers, dual telescopic chrome tubes, 4 caster wheels) AND **Fragile HKUST(GZ) Architectural Scale Model** (foamcore base tray with geometric white/balsa mini-towers, angled roofs, scale trees, and clear acrylic guard frame). | Visibly carried beside/in front of the rider; triggers the VLM `"Fragile Architectural Model (+20 cm)"` clearance tag. |
-| **Wheelchair & Seated Rider (`75 × 110 cm`)** | `WheelchairModel.tsx` | Two spoked rear drive wheels (`TorusGeometry` tires + push rims + spokes), front swivel casters, matte-black tubular frame, seat/backrest cushions, armrests, footrests, rear handles, and seated rider rig (`1.15 m` eye height). | Unmistakable silhouette across First-Person, 3/4 Cutaway, and Overhead ToF views; wheels rotate smoothly with travel speed. |
-| **Glowing `#FAF089` Floor Cues & Corridor** | `FloorProjection.tsx` | Custom GLSL `ShaderMaterial` + procedural `ShapeGeometry` (`y = 0.005 m`, `depthWrite: false`): concentric pulsing stand rings, rotating segmented `YOUR SPOT` halo + floor decal, animated scrolling step-shift chevrons (`30–50 cm`), and continuous clear entry lane wash. | Color-shifts cleanly between `CLEAR` (`#FAF089`), `SHIFTING` (pulsing warm amber), and `FULL` (caution hashed border). |
+| **Parametric Elevator Cabin (4 Lift Classes)** | `CabinArchitecture.tsx` | Dynamically scales to `LiftClassSpec` (`1.10×1.30` Compact, `1.60×1.40` Standard, `2.10×1.60` Large, `2.40×2.20` Huge): brushed anodized steel panels (`metalness: 0.65`, `roughness: 0.35`, procedural grain `CanvasTexture`), `#161616` slate floor with `10 cm` grid seams, matte-black perimeter handrail (`y = 0.90 m`), recessed light cove ceiling, rear upper mirror band, parametric sliding doors (side-telescopic for Compact; center bi-parting `0.90–1.30 m` for Standard/Large/Huge), dual front COPs on Large/Huge lifts, and centered **Ceiling ToF Sensor Puck**. | Front/ceiling walls automatically switch to translucent architectural glass/wireframe in `3/4 Cutaway` and `Overhead ToF` views so the audience sees inside unobstructed. |
+| **Multi-Floor Lobby (`Z > +depth/2`)** | `LobbyArchitecture.tsx` | Warm `#F2F1EC` procedural concrete floor & walls expanding dynamically to fit the active hoistway portal width, dark steel frame, bench/column accents, live stenciled Swiss **Floor Supergraphic** (`01`–`12`), and overhead LED direction transom via dynamic `CanvasTexture`. | Updates floor number and direction chevron (`▼`/`▲`) dynamically at every stop (`F12 → F1`). |
+| **Interactive Hardware Fixtures** | `HardwareFixtures.tsx` | **Lobby Hall Call Button** (`RoundedBoxGeometry` + `#FAF089` halo), **Anonymous 3-Icon Hall Pad** (angled black capacitive console: *Everyday Comfort*, *Bulky / Family / Stroller / Luggage*, *Priority Mobility — Wheelchair / Elderly*), **Lobby E-Ink Strip** (matte zero-glare dynamic `CanvasTexture`), and **Interior COP (`F1–F12`, `Open`, `Close`)** at wheelchair-reachable height (`0.95–1.45 m`). | Supports desktop mouse raycast, keyboard `E`, Bluetooth VR trigger, touch tap, and `1.2 s` VR Gaze Dwell. |
+| **Everyday Commuter Avatar (`r = 25 cm`)** | `AvatarModels.tsx` | Multi-part articulated architectural silhouette (bevelled torso, shoulder yoke, minimalist sphere head with directional gaze visor notch, swinging arms & legs, optional `RoundedBoxGeometry` backpack, muted Swiss garment tones). | Smooth idle breathing, walking stride bob, yaw turn toward movement, and a distinct **phone-staring head-down pose** (holding a glowing phone tile) for non-compliant stubborn NPCs. |
+| **Elderly Rider (`r = 32 cm` / Walker `55 × 60 cm`)** | `ElderlyModel.tsx` | Calm slightly stooped silhouette (`1.50 m` eye height) with silver-grey crown accent, paired with either a **walking cane** (`CylinderGeometry` + curved `TorusGeometry` handle) or a **4-wheeled rollator walker** (tubular frame, hand brakes, small seat bar) and handrail-steadying posture. | Slower, gentler walk cycle (`0.65 m/s`); solver prioritizes handrail-adjacent spots and locks minimal/zero shift (`≤20 cm`). |
+| **Parent + Young Child & Baby Stroller** | `FamilyModels.tsx` | **Parent + Child Pair:** Adult coupled with a `1.05 m` child silhouette (mini backpack, tethered hand-hold/proximity posture).<br>**Baby Stroller / Pram (`60 × 95 cm`):** Folded canopy hood, bassinet body, push handlebar (`TubeGeometry`), 4 rotating wheels pushed by parent silhouette. | Treated as an **atomic bonded group** (`group_id`) so floor cues never separate parent and child and keep children safely away from closing doors. |
+| **Luggage, Fragile Model & Service Cart** | `PropModels.tsx` | **28" Hardshell Suitcase** (ribbed `RoundedBoxGeometry`, telescopic chrome handle, 4 casters), **Fragile HKUST(GZ) Architectural Scale Model** (foamcore tray with mini architectural towers, angled roofs & acrylic guard), and **Utility / Hospital / Airport Cart (`65 × 100 cm`)** (tiered matte-steel trolley with stacked parcels). | Triggers VLM/solver extra buffer tags (`+15` to `+25 cm`) and corner/deep-bay placement. |
+| **Wheelchair & Seated Rider (`75 × 110 cm`)** | `WheelchairModel.tsx` | Spoked rear drive wheels (`TorusGeometry` tires + push rims + spokes), front swivel casters, matte-black tubular frame, cushions, armrests, footrests, rear handles, and seated rider rig (`1.15 m` eye height). | Unmistakable silhouette across all camera views; wheels rotate smoothly with travel speed. |
+| **Glowing `#FAF089` Floor Cues & Corridor** | `FloorProjection.tsx` | Custom GLSL `ShaderMaterial` + procedural `ShapeGeometry` (`y = 0.005 m`, `depthWrite: false`): concentric pulsing stand rings, rotating segmented `YOUR SPOT` halo + floor decal, animated scrolling step-shift chevrons (`30–50 cm`), bonded **family pair outline**, and continuous **Entry / Exit Corridor Wash**. | Color-shifts cleanly across `CLEAR` (`#FAF089`), `SHIFTING` (pulsing amber), `EXIT LANE` (parting central corridor with outward chevrons), and `FULL` (caution hashed border). |
 
 ### 1.3 Lighting, Materials & 60 FPS WebGL Performance Budget
 - **Zero-Network Studio Reflections:** Uses `@react-three/drei`'s `<Environment>` with procedural `<Lightformer>` strips (zero external `.hdr` fetches — works 100% offline!) plus balanced `hemisphereLight`, directional key light, and warm cabin ceiling light so brushed steel reads crisply.
-- **Zero Shadow-Map Overhead in VR:** Every avatar, suitcase, and wheelchair renders a grounded soft radial-gradient **contact shadow decal** (`CircleGeometry` + `CanvasTexture`) instead of expensive real-time PCF shadow maps.
-- **Strict Mobile Budget:** Total active scene stays between **`8,000 – 13,500` triangles** and **`<40` draw calls** via memoized shared geometries/materials, instanced buttons/louvers, proper `CanvasTexture` caching/disposal, and `dpr={[1, 1.5]}` clamping on mobile/VR.
+- **Zero Shadow-Map Overhead in VR:** Every avatar, stroller, suitcase, cart, and wheelchair renders a grounded soft radial-gradient **contact shadow decal** (`CircleGeometry` + `CanvasTexture`) instead of expensive real-time PCF shadow maps.
+- **Strict Mobile Budget:** Total active scene stays between **`8,000 – 14,500` triangles** and **`<45` draw calls** via memoized shared geometries/materials, instanced buttons/louvers, proper `CanvasTexture` caching/disposal, and `dpr={[1, 1.5]}` clamping on mobile/VR.
 
 ---
 
-## 2. Part 1 — Interactive 3D Elevator Game (Core Gameplay & Scenarios)
+## 2. Part 1 — Interactive 3D Elevator Game (Lift Types, Diverse Riders & Real-World Scenarios)
 
-Instead of a passive animation, users **play inside a realistic multi-floor building** and experience the entire Space Matters closed loop from lobby request to multi-stop ride.
+Instead of a single-size passive animation, users **play inside realistic multi-floor buildings across 4 real elevator classes**, encountering everyday commuters, travelers with luggage, parents with children and strollers, elderly riders with canes/walkers, wheelchair users, and service carts — handling **boarding, trapped back-row exits, simultaneous two-way exchanges, and mid-ride pickups**.
 
-### 2.1 Random Spawn & Realistic Top-Down Building Flow
-Every time a user clicks **"New Run"** (or scans in on Mobile VR):
-1. **Top-Half Random Floor Spawn:** The player spawns in an elevator lobby on a **random upper floor (`Floor 8 – Floor 12` of a 12-story campus/office building)** heading **DOWN** toward `Floor 1 (Lobby)`. Starting near the top ensures realistic multi-stop pickups along the descent!
-2. **Random Player Persona Roll (or Manual Pick):** Player randomly spawns as:
-   - **Everyday Commuter** (60% chance) — values personal space,
-   - **Student with Bulky Suitcase / Architecture Model** (25% chance) — visible 3D suitcase or foamcore model carried beside the player,
-   - **Wheelchair Rider** (15% chance) — seated lower eye height (`1.15 m` vs `1.65 m` standing!), wider `75 × 110 cm` chassis, needs button-panel access!
-3. **Random Lobby Companions:** `0 – 3` NPCs spawn waiting alongside the player in the starting lobby (some with backpacks/suitcases).
-4. **Random Arriving Elevator State (6 Realistic Scenarios):**
+### 2.1 Parametric Lift Classes (Small → Huge Elevators)
+Every run rolls or lets the user/operator select one of **4 real-world elevator classes** (parameterizing cabin 3D geometry, door width, `10 cm` solver grid, capacity, and `cmToThree()` coordinate frame while keeping `standard` `160 × 140 cm` as the exact Plan 01/03 default):
 
-| Scenario | Trigger Weight | What Happens When the Lift Approaches | What the Player Sees & Experiences |
-| :--- | :--- | :--- | :--- |
-| **1. Empty / Light Car** | 15% | `0–1` NPC inside | Instant `CLEAR ACCESS`; player assigned a comfortable rear/side `#FAF089` ring with max personal spacing. |
-| **2. Vienna 40%-Full Door-Hog Trap** | 25% | `3–4` NPCs clustered right in front of doors; back half empty | **Signature Space Matters moment!** 5–8s before arrival, Lobby E-Ink shows `MAKING ROOM (6s)`. Yellow rings pulse in the back; NPCs step `35–45 cm` inward, opening a glowing clear lane right before doors slide open! |
-| **3. Mid-Ride Wheelchair Pickup** | 20% | Player is ALREADY riding down; Floor `F5` requests wheelchair room | 6s before `F5`, floor rings shift gently beneath the player's feet (`STEP 40 CM BACK-LEFT`). Player steps into their new yellow ring → doorway-to-panel corridor turns clear → wheelchair boards smoothly! |
-| **4. Bulky Luggage / Fragile Model** | 20% | Player or lobby NPC carries a large suitcase / architecture model | VLM/Solver reserves a `75 cm` wide entry lane + protective corner pocket (`YOUR SPOT`) so bags never block the door sensor. |
-| **5. Partial Compliance Stress Test** | 10% | 1 stubborn NPC stares at phone & refuses to move | Solver dynamically re-routes around the non-compliant rider in `<50 ms`, reassigning compliant riders & the player to a valid alternate spot! |
-| **6. Truly Full Car (Wait Next)** | 10% | `6–7` NPCs densely packed, zero valid corridor | Lobby E-Ink Strip immediately flashes `FULL — NEXT CAR (12s)` *before* doors open awkwardly — player waits briefly and boards the next arriving lift. |
+| Lift Class (`lift_type`) | Internal Dimensions (`W × D × H`) | Solver Grid (`10 cm/cell`) | Door Style & Width | Building Context & Rated Load | Spatial Challenge |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`compact` — Small Residential / Boutique** | **`110 × 130 × 225 cm`** | `11 × 13` | `80 cm` side-sliding telescopic | Old apartment, clinic, boutique hotel (4–6 riders) | Ultra-tight turning space; 1 stroller or suitcase blocks the entire entrance unless riders tuck cleanly or E-Ink signals `FULL — NEXT CAR` early. |
+| **`standard` — Standard Office / Campus** *(Default)* | **`160 × 140 × 230 cm`** | `16 × 14` | `90 cm` center bi-parting | HKUST(GZ) academic building, office tower (8–10 riders) | Classic Vienna 40%-full door-hog trap; doorway-to-panel corridor for wheelchair & luggage. |
+| **`large` — Big Mall / Transit / Dorm Rush** | **`210 × 160 × 245 cm`** | `21 × 16` | `110 cm` wide center bi-parting (dual front COPs) | Shopping mall, metro hub, campus rush (13–16 riders) | High-volume simultaneous exit + boarding exchanges with strollers, families, and luggage. |
+| **`huge` — Huge Hospital / Airport / Freight** | **`240 × 220 × 260 cm`** | `24 × 22` | `130 cm` extra-wide double doors | Hospital, airport terminal, IKEA/freight (20+ riders) | Deep `2.2 m` floor where front-wall clustering wastes half the cabin; accommodates wheelchairs, luggage trolleys, strollers, and service carts together. |
 
-### 2.2 Step-by-Step Interactive Player Loop
+### 2.2 Random Spawn, Diverse Personas & Crowd Archetypes
+Every time a user clicks **"New Run"** (or joins via Mobile VR):
+1. **Lift Class & Top-Half Random Floor Spawn:** Spawns in a lobby on a **random upper floor (`Floor 8 – Floor 12`)** heading **DOWN** toward `Floor 1 (Lobby)` (with `standard` default or random/chosen lift class: `compact` / `standard` / `large` / `huge`).
+2. **Diverse Player Personas (Random Roll or Manual Pick):**
+   - **Everyday Commuter (35%):** Standing eye height `1.62 m`, `r = 25 cm` footprint, `55 cm` lane.
+   - **Traveler / Student with Bulky Luggage or Architecture Model (20%):** Visible 28" suitcase or fragile HKUST(GZ) foamcore model (`75 cm` lane, `+20 cm` fragile buffer).
+   - **Parent with Young Child / Baby Stroller (15%):** Coupled parent+child pair (`group_id` cohesion — solver never splits them!) or `60 × 95 cm` stroller (`80 cm` lane).
+   - **Elderly Rider with Cane / Walker (15%):** Eye height `1.50 m`, calmer walk speed (`0.65 m/s`), `70 cm` lane, handrail-priority anchor with `≤20 cm` max shift protection!
+   - **Wheelchair Rider (15%):** Seated eye height `1.15 m`, `75 × 110 cm` chassis, requires `85 cm` doorway-to-button-panel corridor.
+3. **Diverse NPC Companions & Cabin Crowds:** Lobby companions (`0–4`) and arriving/mid-ride cabin crowds pull from all archetypes above PLUS **Utility / Airport / Hospital Service Carts (`65 × 100 cm`)** in Large/Huge lifts and **stubborn phone-staring commuters**.
+
+### 2.3 Ten Realistic Multi-Situation Scenarios (Boarding, Exiting, Two-Way Exchange & Mid-Ride)
+
+| # | Scenario | Weight | Lift Fit | What Happens (Not Only Boarding!) | What the Player Sees & Experiences |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **1** | **Empty / Light Car** | 8% | Any | `0–1` rider inside | Instant `CLEAR ACCESS`; player assigned a comfortable rear/side `#FAF089` ring with max spacing. |
+| **2** | **Vienna 40%-Full Door-Hog Trap** | 15% | Standard / Large | `3–4` commuters clustered right in front of doors; back half empty | **Signature Space Matters moment!** `6 s` before arrival, Lobby E-Ink shows `MAKING ROOM (6s)`. Yellow rings pulse inward; NPCs step `35–45 cm` back, opening a glowing clear lane! |
+| **3** | **Trapped Back-Row Exit (Alighting Shuffle)** | 12% | Standard / Compact | An **elderly rider** or **luggage traveler** stuck at the *rear* of the cabin needs to **EXIT** at a mid-ride stop (`F6`), blocked by door-hogs! | **Exit-First Choreography!** `6 s` before `F6`, floor rings part left & right (`PARTING — EXITING`) opening a central exit aisle *before* doors slide open so the back rider exits smoothly with zero shoulder collisions. |
+| **4** | **Two-Way Exchange (Exit + Board Together)** | 12% | Large / Standard | 2 riders exiting at `F7` while a **parent with baby stroller** & commuter wait outside to board | Two-phase floor guidance: `EXIT LANE` clears out alighting riders first → floor rings dynamically rebalance in `<50 ms` to create an `80 cm` stroller bay for incoming riders. |
+| **5** | **Mid-Ride Wheelchair Pickup** | 12% | Standard / Large / Huge | Player is already riding down; `F5` requests Priority Mobility access | `6 s` before `F5`, floor rings shift beneath the player's feet (`STEP 40 CM BACK-LEFT`). Player moves into new ring → `85 cm` doorway-to-panel corridor opens → wheelchair boards smoothly! |
+| **6** | **Elderly Rider + Handrail Priority** | 10% | Compact / Standard | An **elderly rider with cane/walker** boards or rides along the handrail | Extended `8 s` calm pre-arrival cue; solver locks the elderly rider as a **low-mobility handrail anchor (`≤20 cm` max shift)** and routes younger commuters gently around them. |
+| **7** | **Family with Young Child & Stroller** | 10% | Standard / Large | **Parent + small child** (and/or stroller) boarding a busy midday lift | Solver enforces **bonded group cohesion** (paired outline ring — never splitting parent & child across opposite walls!) and keeps the child safely inward away from closing doors. |
+| **8** | **Bulky Luggage, Fragile Model & Cart Rush** | 8% | Standard / Large / Huge | Suitcases, fragile HKUST(GZ) architecture model, or airport/hospital trolley boarding | VLM/solver reserves a `75–85 cm` entry lane + protected corner/deep bay so bags and trolleys never trip the door beam. |
+| **9** | **Partial Compliance Stress Test** | 7% | Any | `1–2` stubborn NPCs stare at phones & refuse to move | Solver detects non-movement and dynamically re-routes compliant riders & entry/exit lanes around them in `<50 ms`. |
+| **10** | **Truly Full / Compact Squeeze (Wait Next)** | 6% | Compact / Standard | Packed cabin (or `110×130` Compact lift with stroller + 3 riders), zero valid lane | Lobby E-Ink Strip flashes `FULL — NEXT CAR (12s)` *before* doors open awkwardly — player waits briefly and boards the next arriving lift. |
+
+### 2.4 Step-by-Step Interactive Player Loop
 
 ```mermaid
 stateDiagram-v2
-    [*] --> LobbySpawn: Spawn on Random Floor (F8-F12) + Random Companions
+    [*] --> LobbySpawn: Spawn on Random Floor (F8-F12) + Lift Class + Diverse Companions
     LobbySpawn --> CallLift: Press Hall Call Button / Anonymous 3-Icon Pad
     CallLift --> PreArrival: Lift Approaches (5-8s Countdown) & E-Ink Strip Updates
     PreArrival --> WaitNextCar: Status == FULL
     WaitNextCar --> PreArrival: Next Car Approaches
-    PreArrival --> DoorsOpen: Status == CLEAR (Yellow Floor Rings + YOUR SPOT Lit)
-    DoorsOpen --> Boarding: Player Walks/Moves Into Assigned Ring & Presses Floor Button
+    PreArrival --> DoorsOpen: Status == CLEAR / EXIT LANE (Yellow Rings + YOUR SPOT Lit)
+    DoorsOpen --> Boarding: Exiting Riders Alight -> Player Moves Into Assigned Ring & Presses Floor
     Boarding --> RidingDown: Doors Close & Lift Descends Floor-by-Floor
-    RidingDown --> MidRideEvent: Random Pickup at Lower Floor (F7..F2)
-    MidRideEvent --> RidingDown: Player & NPCs Shift <=50cm Into New Rings -> New Riders Board
+    RidingDown --> MidRideEvent: Lower-Floor Stop (Exit Shuffle, Two-Way Exchange, Wheelchair/Family/Elderly Pickup)
+    MidRideEvent --> RidingDown: Riders Part/Shift <=50cm (Elderly Anchored <=20cm) -> Exchange Completes
     RidingDown --> ArrivedLobby: Reach Floor 1 (Destination)
-    ArrivedLobby --> DebriefScorecard: View Space Score + LLM Debrief + Baseline Comparison
-    DebriefScorecard --> LobbySpawn: Play Again (New Random Floor & Crowd)
+    ArrivedLobby --> DebriefScorecard: View Space Score + Sample AI Debrief + Baseline Comparison
+    DebriefScorecard --> LobbySpawn: Play Again (New Random Floor, Lift Class & Crowd)
 ```
 
-### 2.3 Interactive Controls & Inspection Views (Desktop / Laptop)
+### 2.5 Interactive Controls & Inspection Views (Desktop / Laptop)
 - **Playable First-Person Controls:** `WASD` / Arrow keys to walk + Mouse drag (or Pointer Lock) to look + Click / `E` to press **Hall Call Button**, **Anonymous 3-Icon Pad**, and **3D Interior Floor Buttons** (`F1–F12`, `Open`, `Close`).
 - **One-Click "Snap to Assigned Ring" (`Space`):** Smoothly glides the player to their glowing `YOUR SPOT` ring (super handy when letting busy judges try it fast!).
+- **Lift Class & Scenario Quick-Switchers:** Switch live between **`Compact` / `Standard` / `Large` / `Huge`** elevators, pick any of the **10 scenarios**, or pick any player persona (**Commuter / Luggage / Parent+Child / Stroller / Elderly / Wheelchair**) right from the HUD.
 - **Camera Mode Switcher (Top-Right Pill):**
-  1. **`First-Person Game`** — immersive rider view (default for playing).
+  1. **`First-Person Game`** — immersive rider view at true persona eye height (`1.62 m` adult / `1.50 m` elderly / `1.15 m` wheelchair).
   2. **`3/4 Cutaway View`** — architectural cutaway of the shaft + cabin + lobby so an audience on a projector sees *both* inside and outside simultaneously!
-  3. **`Ceiling ToF / Live CV View`** — top-down orthographic view overlaying the exact `16 × 14` occupancy grid, doorway corridor width (`cm`), and optional anonymized real-camera blob feed!
+  3. **`Ceiling ToF / Live CV View`** — top-down orthographic view overlaying the exact parametric `10 cm` occupancy grid (`11×13` up to `24×22`), doorway corridor width (`cm`), and optional anonymized real-camera blob feed!
 - **Toggleable Baseline vs. Guided Mode:** Flip **`Guidance: ON / OFF`** to immediately feel the difference when NPCs stay glued to the doorway in an unguided lift.
 
 ---
@@ -152,9 +172,9 @@ Every connected player (`/`, `/vr`) automatically registers with a unique `devic
 
 ### 4.3 Remote Fleet Management & Live Orchestration
 From `/admin` (accessible via `/admin` route or subtle `Shift+Alt+A` shortcut with optional Demo Day PIN lock), operators can control **any individual player** or **broadcast to all connected devices**:
-- **Scenario & Persona Push:** Force any of the 6 scenarios (*Empty*, *Vienna Door-Hog*, *Mid-Ride Wheelchair*, *Bulky Luggage/Model*, *Partial Compliance*, *Truly Full*), starting floor (`F8–F12`), persona (`Commuter` / `Luggage` / `Wheelchair`), or trigger a remote `"New Run"` reset (ideal when judges are already wearing Phone VR goggles).
+- **Scenario, Lift Class & Persona Push:** Force any of the **10 scenarios** (*Empty*, *Vienna Door-Hog*, *Trapped Back-Row Exit*, *Two-Way Exchange*, *Mid-Ride Wheelchair*, *Elderly Handrail Priority*, *Family + Child/Stroller*, *Bulky Luggage/Cart*, *Partial Compliance*, *Truly Full*), switch **Lift Class** (`Compact 110×130` / `Standard 160×140` / `Large 210×160` / `Huge 240×220`), set starting floor (`F8–F12`), set persona (`Commuter` / `Luggage` / `Parent + Child` / `Stroller` / `Elderly` / `Wheelchair`), or trigger a remote `"New Run"` reset (ideal when judges are already wearing Phone VR goggles).
 - **Live Guidance & Compliance Overrides:** Toggle `Guidance: ON / OFF` or slide `Compliance Rate (50%–100%)` mid-run so players feel the instant contrast between unguided door-hugging and Space Matters guidance.
-- **Real-Time Event / Obstacle Injection:** Trigger a mid-ride wheelchair pickup, inject a fragile architecture model, or drop a stubborn phone-staring NPC into an active cabin.
+- **Real-Time Event / Obstacle Injection:** Trigger a mid-ride wheelchair/stroller/elderly pickup, trigger a trapped back-row exit at the next stop, inject a fragile architecture model or service cart, or drop a stubborn phone-staring NPC into an active cabin.
 - **Session Management & Operator Messaging:** Rename devices (e.g., `"Judge #1 Headset"`), pause/resume runs, switch camera views remotely, send non-intrusive HUD hints/toasts, display a **1-Click QR Join Modal** for instant mobile onboarding, and **export fleet telemetry logs (JSON/CSV)** for user-testing metrics.
 - **Built-In Simulated Fleet Testing (`+ Spawn Sim Player` / `Launch 4-Device Demo Fleet`):** Lets you test the entire multi-device wall, live 3D POV spectator, and remote management commands immediately on a single laptop before connecting physical phones.
 
@@ -166,8 +186,8 @@ Because the frontend is built and tested **before** integrating the Python FastA
 
 | Integration Edge | Contract / Interface | Active Standalone Implementation (Testable Now) | Future Backend Drop-In (`Plan 01` / `Plan 03`) |
 | :--- | :--- | :--- | :--- |
-| **Coordinate & Schema Contract** | `src/types/contract.ts` (`cmToThree`, `threeToCm`, `GuidanceFrame`, `HallRequestEvent`, etc.) | Exact 1:1 mirror of `03_integration_connection_plan.md` | Directly matches `backend/schemas.py` |
-| **Real-Time Solver & Guidance Loop** | `BackendAdapter` (`src/services/backend/BackendAdapter.ts`) | `MockBackendAdapter` running browser-native `localSolver.ts` (`16×14` grid, BFS doorway clearance, `≤50 cm` Hungarian assignment) | Swap/enable `LiveWebSocketAdapter` pointing to `/ws/session/{id}` (auto-falls back to `localSolver.ts` on disconnect) |
+| **Coordinate & Schema Contract** | `src/types/contract.ts` (`cmToThree`, `threeToCm`, `LiftClassSpec`, `GuidanceFrame`, `HallRequestEvent`, etc.) | Exact 1:1 mirror of `03_integration_connection_plan.md` extended parametrically for all 4 lift classes (defaulting to `160 × 140 cm`) | Directly matches `backend/schemas.py` |
+| **Real-Time Solver & Guidance Loop** | `BackendAdapter` (`src/services/backend/BackendAdapter.ts`) | `MockBackendAdapter` running browser-native `localSolver.ts` (parametric `11×13`–`24×22` grid, boarding & exit-first BFS lanes, elderly handrail anchor `≤20 cm`, parent+child `group_id` cohesion, `≤50 cm` Hungarian assignment) | Swap/enable `LiveWebSocketAdapter` pointing to `/ws/session/{id}` (auto-falls back to `localSolver.ts` on disconnect) |
 | **LLM Scenario Director, VLM Triage & Debrief** | `AiServiceEdge` (`fetchScenario`, `triageObject`, `fetchDebrief`) | `mockAiService.ts` with rich sample campus stories, VLM object buffer tags (e.g., `"Fragile Architectural Model" +20 cm`), and telemetry-driven coaching summaries | Wire to `POST /api/ai/scenario`, `/api/ai/triage-object`, `/api/ai/debrief` |
 | **Live Overhead CV / Privacy Blob Feed** | `InputMode` (`sim` / `cv_replay` / `cv_fullscale` / `cv_tabletop` / `hybrid`) + `privacy_blob_grid` | Synthetic `16×14` Gaussian depth/blob heatmap + pre-authored sample `cv_replay` movement tracks (`mockCvReplay.ts`) | Stream real YOLO/ArUco tracks & `privacy_blob_grid` from FastAPI |
 | **500-Trial Backtest Charts** | `public/data/backtest_results.json` | Sample placeholder dataset (`is_sample: true`) across 50%/75%/90% compliance for Everyday, Luggage, and Wheelchair metrics | Overwritten directly by `backend/backtest/run_benchmark.py` |
@@ -213,9 +233,10 @@ RBCC-Group3-Smart-Elevator/
         │   ├── useNetworkStore.ts           # Adapter mode (LOCAL ENGINE / LIVE AI stub), CV mode, latency
         │   └── useFleetStore.ts             # Connected devices, POV previews, simulated bots, event log
         ├── engine/
-        │   ├── localSolver.ts               # Browser-native 16x14 grid, BFS doorway clearance & <=50cm Hungarian solver
-        │   ├── scenarioGenerator.ts         # Random top-floor spawn (F8-F12), 6 weighted scenarios & mid-ride stops
-        │   ├── npcSteering.ts               # Smooth 30-50cm step-shift, boarding/alighting & collision avoidance
+        │   ├── liftSpecs.ts                 # Parametric LiftClassSpec definitions (Compact, Standard, Large, Huge)
+        │   ├── localSolver.ts               # Parametric grid, boarding/exiting BFS lanes, handrail anchor & group cohesion
+        │   ├── scenarioGenerator.ts         # Random F8-F12 spawn, 4 lift classes, 10 scenarios (boarding + exit + exchange)
+        │   ├── npcSteering.ts               # Smooth step-shift, alighting/boarding queues, elder/stroller speeds
         │   └── soundEngine.ts               # Subtle Web Audio synthesized chimes, door slide & spot confirm cues
         ├── scene/
         │   ├── textures/
@@ -223,14 +244,16 @@ RBCC-Group3-Smart-Elevator/
         │   ├── models/
         │   │   ├── assetManifest.ts         # Optional .glb/.gltf upgrade slots (useGLTF + auto-scale fallback)
         │   │   ├── ModelSlot.tsx            # Renders custom .glb if configured, else procedural Three.js model
-        │   │   ├── CabinArchitecture.tsx    # 1.6x1.4x2.3m steel cabin, 10cm floor seams, handrail, ToF puck, doors
-        │   │   ├── LobbyArchitecture.tsx    # Concrete lobby hall, portal frame, dynamic floor supergraphic
-        │   │   ├── HardwareFixtures.tsx     # Hall Call, Anonymous 3-Icon Pad, E-Ink Strip, interior F1-F12 COP
+        │   │   ├── CabinArchitecture.tsx    # Parametric steel cabin (Compact/Standard/Large/Huge), seams, handrail, ToF puck
+        │   │   ├── LobbyArchitecture.tsx    # Concrete lobby hall, adaptive portal frame, dynamic floor supergraphic
+        │   │   ├── HardwareFixtures.tsx     # Hall Call, Anonymous 3-Icon Pad, E-Ink Strip, interior F1-F12 COP(s)
         │   │   ├── AvatarModels.tsx         # Articulated geometric commuters + phone-staring non-compliant pose
-        │   │   ├── PropModels.tsx           # 28" rolling suitcase + fragile HKUST(GZ) architecture scale model
+        │   │   ├── ElderlyModel.tsx         # Elderly rider (1.50m) with walking cane or 4-wheeled rollator walker
+        │   │   ├── FamilyModels.tsx         # Bonded parent + young child pair & 60x95cm baby stroller / pram
+        │   │   ├── PropModels.tsx           # 28" suitcase, fragile HKUST(GZ) architecture model & utility/service cart
         │   │   └── WheelchairModel.tsx      # Detailed procedural wheelchair + seated rider (1.15m eye height)
         │   ├── ElevatorWorld.tsx            # Assembles building lobby, moving cabin group, lighting & <Environment>
-        │   ├── FloorProjection.tsx          # Custom GLSL #FAF089 rings, YOUR SPOT halo, arrows & clear corridor
+        │   ├── FloorProjection.tsx          # Custom GLSL #FAF089 rings, YOUR SPOT halo, exit/entry lanes & arrows
         │   ├── InteractivePanels.tsx        # Raycast, keyboard E, VR trigger & gaze-dwell interaction bindings
         │   ├── RiderAvatars.tsx             # Driven by live NPC/player state + smooth steering & wheel rotation
         │   └── CameraRig.tsx                # First-Person (WASD/Mouse), 3/4 Cutaway, Overhead ToF + Mobile VR
@@ -257,17 +280,17 @@ RBCC-Group3-Smart-Elevator/
 
 ## 7. Frontend Implementation Phases (Standalone + Multi-Device Ready)
 
-### Phase 1 — Project Scaffold, Shared Contracts, Local Spatial Solver & Backend Edges
+### Phase 1 — Project Scaffold, Shared Contracts, Parametric Spatial Solver & Backend Edges
 - Scaffold Vite + React 18 + TypeScript + R3F + Drei + Tailwind + Zustand + Recharts + React Router inside `/web`.
-- Implement `src/types/contract.ts` (strict Plan 03 schemas + `cmToThree` / `threeToCm`), `src/types/fleet.ts`, and `vite-plugin-relay.ts` (`/ws/relay`).
-- Implement browser-native `localSolver.ts` (`16×14` occupancy grid, BFS continuous corridor clearance for `55 / 75 / 85 cm`, and `≤50 cm` Hungarian min-cost shift optimizer) + unit tests verifying all canonical cases.
+- Implement `src/types/contract.ts` (strict Plan 03 schemas + parametric `cmToThree` / `threeToCm` defaulting to `160 × 140 cm`), `src/types/fleet.ts`, `src/engine/liftSpecs.ts` (`compact`, `standard`, `large`, `huge`), and `vite-plugin-relay.ts` (`/ws/relay`).
+- Implement browser-native `localSolver.ts` supporting arbitrary lift grid sizes (`11×13` up to `24×22`), **boarding, alighting (exit-first parting), and two-way exchange** BFS lanes (`55–85 cm`), **elderly handrail low-shift anchoring (`≤20 cm`)**, **parent+child bonded cohesion (`group_id`)**, and `≤50 cm` Hungarian min-cost shift optimization + unit tests covering all lift sizes & rider archetypes.
 - Implement `BackendAdapter` interface, active `mockBackendAdapter.ts` (`mockAiService.ts` + `mockCvReplay.ts`), stubbed `liveWebSocketAdapter.ts` edge, and sample `public/data/backtest_results.json`.
 
 ### Phase 2 — Procedural Three.js 3D Models, Glowing Floor Cues & Full Interactive Game Loop (`/`)
 - Build procedural PBR textures (`proceduralTextures.ts`: brushed steel, concrete grain, floor supergraphics, dynamic E-Ink/LED canvases, contact shadow decals) and `ModelSlot.tsx` + `assetManifest.ts` for optional future `.glb` drop-ins.
-- Build procedural Three.js architectural & character models inside `src/scene/models/`: `CabinArchitecture.tsx` (`1.60 × 1.40 × 2.30 m` cabin, `10 cm` floor seams, handrail, ceiling ToF sensor puck, bi-parting sliding doors), `LobbyArchitecture.tsx`, `HardwareFixtures.tsx`, `AvatarModels.tsx` (including phone-staring non-compliant pose), `PropModels.tsx` (28" suitcase & fragile architecture scale model), and `WheelchairModel.tsx`.
-- Build `ElevatorWorld.tsx` (with offline `<Environment>` `<Lightformer>` studio lighting), custom-shader `FloorProjection.tsx` (`#FAF089` rings, pulsing `YOUR SPOT`, scrolling shift chevrons, clear entry corridor), `RiderAvatars.tsx`, and `npcSteering.ts`.
-- Wire `InteractivePanels.tsx` (3D Lobby Call Button, Anonymous 3-Icon Hall Pad, live Lobby E-Ink Strip, interior `F1–F12`/`Open`/`Close` panel), `scenarioGenerator.ts` (random `F8–F12` spawn, 6 weighted scenarios, multi-floor descent with mid-ride pickups), `CameraRig.tsx` (`First-Person` WASD/Mouse + `Space` glide + `3/4 Cutaway` + `Overhead ToF`), `DesktopHUD.tsx`, `DebriefModal.tsx`, and subtle Web Audio `soundEngine.ts`.
+- Build parametric procedural Three.js models inside `src/scene/models/`: `CabinArchitecture.tsx` (all 4 lift classes: Compact/Standard/Large/Huge, `10 cm` seams, handrail, ceiling ToF puck, adaptive doors), `LobbyArchitecture.tsx`, `HardwareFixtures.tsx`, `AvatarModels.tsx` (commuters + phone-staring pose), `ElderlyModel.tsx` (cane & rollator walker), `FamilyModels.tsx` (parent+child pair & baby stroller), `PropModels.tsx` (28" suitcase, fragile architecture model & utility cart), and `WheelchairModel.tsx`.
+- Build `ElevatorWorld.tsx` (with offline `<Environment>` `<Lightformer>` studio lighting), custom-shader `FloorProjection.tsx` (`#FAF089` rings, pulsing `YOUR SPOT`, bonded family outline, exit/entry lane washes & scrolling shift chevrons), `RiderAvatars.tsx`, and `npcSteering.ts`.
+- Wire `InteractivePanels.tsx` (3D Lobby Call Button, Anonymous 3-Icon Hall Pad, live Lobby E-Ink Strip, interior `F1–F12`/`Open`/`Close` panel), `scenarioGenerator.ts` (random `F8–F12` spawn, 4 lift classes, all 10 scenarios including back-row exits & two-way exchanges), `CameraRig.tsx` (`First-Person` WASD/Mouse + `Space` glide + `3/4 Cutaway` + `Overhead ToF`), `DesktopHUD.tsx`, `DebriefModal.tsx`, and subtle Web Audio `soundEngine.ts`.
 
 ### Phase 3 — Smartphone Web App, Dual-Engine Phone VR & Three-Layer Controls (`/vr`)
 - Build `MobileEntryOverlay.tsx` (iOS 13+ gyroscope permission tap, Wake Lock, Fullscreen Landscape, Stereo VR vs. Touch Mode).
@@ -280,4 +303,4 @@ RBCC-Group3-Smart-Elevator/
 
 ### Phase 5 — Verification, Multi-Device Testing & Polish
 - Verify TypeScript build (`tsc --noEmit` + `vite build`) and solver unit tests.
-- Interactive end-to-end verification in browser: play through a complete `F10 → F1` descent (all 6 scenarios + Guidance ON/OFF + camera views + Debrief charts), verify `/vr` mobile layout & stereo/gaze/touch controls, and verify `/admin` monitoring multiple live tabs + simulated fleet devices with live POV inspection and remote command overrides.
+- Interactive end-to-end verification in browser: play through complete descents across all 4 lift classes (`Compact` → `Huge`) and scenarios (boarding, trapped back-row exit, two-way exchange, elderly handrail anchor, family/stroller, luggage/cart, wheelchair, partial compliance, full wait-next), verify `/vr` mobile layout & stereo/gaze/touch controls, and verify `/admin` monitoring multiple live tabs + simulated fleet devices with live POV inspection and remote command overrides.
