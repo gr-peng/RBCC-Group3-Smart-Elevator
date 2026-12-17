@@ -12,7 +12,7 @@ import {
 import { LIFT_CLASS_LIST, type LiftClassId } from '../engine/liftSpecs';
 import { useGameStore } from '../store/useGameStore';
 import type { PlayerPersona } from '../types/contract';
-import type { VrOpticsConfig } from '../vr/CardboardStereoRig';
+import { requestGyroPermission, type VrOpticsConfig } from '../vr/CardboardStereoRig';
 import { LIFT_LABEL, PERSONA_EYE, PERSONA_LABEL, PERSONA_ORDER } from './copy';
 
 export type VrLaunchMode = 'stereo' | 'webxr' | 'touch';
@@ -100,29 +100,10 @@ export const MobileEntryOverlay: React.FC<MobileEntryOverlayProps> = ({
       goFullscreenSync();
     }
 
-    const DOE =
-      typeof DeviceOrientationEvent !== 'undefined'
-        ? (DeviceOrientationEvent as unknown as {
-            requestPermission?: () => Promise<'granted' | 'denied'>;
-          })
-        : null;
-
-    let ready: Promise<boolean>;
-    if (DOE && typeof DOE.requestPermission === 'function') {
-      ready = DOE.requestPermission()
-        .then((res) => {
-          if (res !== 'granted') {
-            setPermissionNote('Gyroscope denied — drag-to-look & touch controls stay active.');
-            return false;
-          }
-          return true;
-        })
-        .catch(() => false);
-    } else {
-      ready = Promise.resolve(isSecure);
-    }
-
-    ready.then((gyroGranted) => {
+    requestGyroPermission().then((res) => {
+      if (!res.granted && res.reason) {
+        setPermissionNote(res.reason);
+      }
       try {
         const nav = navigator as unknown as {
           wakeLock?: { request?: (t: string) => Promise<unknown> };
@@ -131,7 +112,7 @@ export const MobileEntryOverlay: React.FC<MobileEntryOverlayProps> = ({
       } catch {
         // ignore
       }
-      onLaunch(mode, gyroGranted);
+      onLaunch(mode, res.granted);
     });
   };
 

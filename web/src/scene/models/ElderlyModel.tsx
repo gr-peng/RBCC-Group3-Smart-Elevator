@@ -6,10 +6,10 @@ import {
   SculptedHead,
   SculptedShoe,
   dampVal,
-  getSharedSculptGeos,
   matContactShadow,
   matStd,
 } from './AvatarModels';
+import { getHumanGeos } from './humanGeometry';
 import { ModelSlot } from './ModelSlot';
 
 export interface ElderlyModelProps {
@@ -68,7 +68,7 @@ export const ElderlyModel: React.FC<ElderlyModelProps> = ({
   const liveRef = useRef({ isMoving, isWalker, speedRef });
   liveRef.current = { isMoving, isWalker, speedRef };
 
-  const geos = useMemo(() => getSharedSculptGeos(), []);
+  const geos = useMemo(() => getHumanGeos(), []);
 
   // Curated warm muted palette
   const cardiganMat = matStd(isWalker ? '#8a8277' : '#7e786e', 0.84);
@@ -232,12 +232,9 @@ export const ElderlyModel: React.FC<ElderlyModelProps> = ({
     footRef: React.RefObject<THREE.Group>,
   ) => (
     <group ref={thighRef} position={[sideX, 0, 0]}>
-      <mesh geometry={Geo.sph(0.063, 10, 8)} material={trouserMat} />
-      <mesh position={[0, -0.21, 0]} scale={[0.96, 1, 1.05]} geometry={Geo.cyl(0.066, 0.054, 0.42, 10)} material={trouserMat} />
+      <mesh geometry={geos.thigh} material={trouserMat} />
       <group ref={kneeRef} position={[0, -0.42, 0]}>
-        <mesh geometry={Geo.sph(0.051, 8, 8)} material={trouserMat} />
-        <mesh position={[0, -0.192, 0]} scale={[0.95, 1, 1.04]} geometry={Geo.cyl(0.052, 0.042, 0.385, 10)} material={trouserMat} />
-        <mesh position={[0, -0.37, 0]} geometry={Geo.cyl(0.045, 0.045, 0.024, 10)} material={trouserMat} />
+        <mesh geometry={geos.shin} material={trouserMat} />
         <group ref={footRef} position={[0, -0.385, 0]}>
           <SculptedShoe upperColor="#262423" soleColor="#dfd9ce" />
         </group>
@@ -247,20 +244,17 @@ export const ElderlyModel: React.FC<ElderlyModelProps> = ({
 
   const renderArm = (
     sideX: number,
+    isLeft: boolean,
     shoulderRef: React.RefObject<THREE.Group>,
     elbowRef: React.RefObject<THREE.Group>,
   ) => (
-    <group ref={shoulderRef} position={[sideX, 0.355, 0]}>
-      <mesh geometry={Geo.sph(0.054, 10, 8)} material={cardiganMat} />
-      <mesh position={[0, -0.137, 0]} geometry={Geo.cyl(0.049, 0.041, 0.275, 10)} material={cardiganMat} />
+    <group ref={shoulderRef} position={[sideX, 0.36, 0]}>
+      <mesh scale={[0.92, 1, 0.92]} geometry={geos.upperArm} material={cardiganMat} />
       <group ref={elbowRef} position={[0, -0.275, 0]}>
-        <mesh geometry={Geo.sph(0.039, 8, 8)} material={cardiganMat} />
-        <mesh position={[0, -0.11, 0]} geometry={Geo.cyl(0.04, 0.034, 0.22, 10)} material={cardiganMat} />
-        <mesh position={[0, -0.215, 0]} geometry={Geo.cyl(0.036, 0.036, 0.022, 10)} material={cardiganTrimMat} />
+        <mesh scale={[0.92, 1, 0.92]} geometry={geos.forearm} material={cardiganMat} />
         <mesh
-          position={[0, -0.245, 0.005]}
-          scale={[0.78, 1.12, 0.94]}
-          geometry={Geo.sph(0.034, 8, 6)}
+          position={[0, -0.222, 0.002]}
+          geometry={isLeft ? geos.handLeft : geos.handRight}
           material={skinMat}
         />
       </group>
@@ -297,57 +291,51 @@ export const ElderlyModel: React.FC<ElderlyModelProps> = ({
       {/* Sculpted Elderly Human Figure (~1.50 m eye level, grounded at y = 0) */}
       <group scale={figureScale}>
         <group ref={pelvisRef} position={[0, 0.875, 0]}>
-          <mesh scale={[1.05, 1, 0.72]} geometry={geos.pelvis} material={trouserMat} />
+          <mesh geometry={geos.pelvis} material={trouserMat} />
 
           {/* Articulated Legs */}
-          {renderLeg(0.082, leftThighRef, leftKneeRef, leftFootRef)}
-          {renderLeg(-0.082, rightThighRef, rightKneeRef, rightFootRef)}
+          {renderLeg(0.084, leftThighRef, leftKneeRef, leftFootRef)}
+          {renderLeg(-0.084, rightThighRef, rightKneeRef, rightFootRef)}
 
           {/* Calm Slightly Forward-Inclined Spine & Tailored Knit Cardigan */}
           <group ref={spineRef} position={[0, 0.06, 0]}>
-            <mesh scale={[1.06, 1, 0.7]} geometry={geos.torso} material={cardiganMat} />
+            <mesh geometry={geos.torsoFemale} material={cardiganMat} />
             {/* Mid-Hip Cardigan Skirt Hem */}
             <mesh
               position={[0, -0.02, 0]}
-              scale={[1.07, 1, 0.73]}
-              geometry={geos.trenchHem}
+              scale={[0.98, 1, 1]}
+              geometry={geos.trenchSkirt}
               material={cardiganDoubleMat}
             />
             {/* Cream Inner Collared Shirt & Cardigan Center Placket */}
-            <mesh position={[0, 0.35, 0.062]} geometry={Geo.cyl(0.056, 0.066, 0.14, 12)} material={shirtMat} />
-            <mesh position={[0, 0.14, 0.114]} geometry={Geo.box(0.028, 0.36, 0.014)} material={cardiganTrimMat} />
+            <mesh position={[0, 0.36, 0.042]} geometry={Geo.cyl(0.052, 0.064, 0.13, 14)} material={shirtMat} />
+            <mesh position={[0, 0.14, 0.116]} geometry={Geo.box(0.028, 0.36, 0.014)} material={cardiganTrimMat} />
             {[0.24, 0.16, 0.08, 0.0].map((by, bi) => (
-              <mesh key={bi} position={[0, by, 0.123]} geometry={Geo.sph(0.0085, 6, 6)} material={buttonMat} />
+              <mesh key={bi} position={[0, by, 0.125]} geometry={Geo.sph(0.0085, 6, 6)} material={buttonMat} />
             ))}
             {/* Knit Patch Pockets */}
-            <mesh position={[-0.085, 0.04, 0.105]} geometry={Geo.box(0.072, 0.078, 0.016)} material={cardiganTrimMat} />
-            <mesh position={[0.085, 0.04, 0.105]} geometry={Geo.box(0.072, 0.078, 0.016)} material={cardiganTrimMat} />
+            <mesh position={[-0.082, 0.04, 0.108]} geometry={Geo.box(0.068, 0.075, 0.016)} material={cardiganTrimMat} />
+            <mesh position={[0.082, 0.04, 0.108]} geometry={Geo.box(0.068, 0.075, 0.016)} material={cardiganTrimMat} />
 
-            {/* Softly Draped Knitted Wool Scarf */}
-            <mesh
-              position={[0, 0.42, 0.006]}
-              rotation={[Math.PI / 2 + 0.15, 0, 0]}
-              scale={[1.06, 1.0, 1.16]}
-              geometry={Geo.torus(0.09, 0.03, 8, 18)}
-              material={scarfMat}
-            />
-            <mesh position={[-0.056, 0.25, 0.118]} rotation={[-0.05, 0, 0.06]} geometry={Geo.box(0.058, 0.24, 0.024)} material={scarfMat} />
-            <mesh position={[0.052, 0.27, 0.116]} rotation={[-0.05, 0, -0.06]} geometry={Geo.box(0.054, 0.19, 0.022)} material={scarfMat} />
+            {/* Organic Curved Knitted Wool Scarf */}
+            <mesh geometry={geos.curvedScarf} material={scarfMat} />
 
-            {/* Articulated Arms */}
-            {renderArm(0.188, leftShoulderRef, leftElbowRef)}
-            {renderArm(-0.188, rightShoulderRef, rightElbowRef)}
+            {/* Seamless Shoulder-Tucked Articulated Arms */}
+            {renderArm(0.156, true, leftShoulderRef, leftElbowRef)}
+            {renderArm(-0.156, false, rightShoulderRef, rightElbowRef)}
 
-            {/* Neck & Silver-Haired Head with Thin Architectural Glasses */}
-            <mesh position={[0, 0.46, 0.005]} geometry={Geo.cyl(0.042, 0.049, 0.09, 12)} material={skinMat} />
+            {/* Continuous Anatomical Neck Overlapping Head Base */}
+            <mesh geometry={geos.neck} material={skinMat} />
             <group ref={headRef} position={[0, 0.505, 0.008]}>
-              <group position={[0, 0.128, 0]}>
+              <group position={[0, 0.112, 0.008]}>
                 <SculptedHead
                   skinColor="#e8d7c7"
                   hairColor="#d8dade"
-                  hairStyle="silver_wave"
+                  hairStyle="silver_coiffure"
                   glasses
                   glassesColor="#4a4e56"
+                  eyeColor="#485a68"
+                  seedOffset={isWalker ? 2.4 : 0.9}
                 />
               </group>
             </group>

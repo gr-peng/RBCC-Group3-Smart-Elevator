@@ -10,10 +10,10 @@ import {
   SculptedHead,
   SculptedShoe,
   dampVal,
-  getSharedSculptGeos,
   matContactShadow,
   matStd,
 } from './AvatarModels';
+import { getHumanGeos } from './humanGeometry';
 import { ModelSlot } from './ModelSlot';
 
 export interface FamilyModelsProps {
@@ -45,7 +45,7 @@ interface ChildFigureProps {
  */
 const ChildFigure: React.FC<ChildFigureProps> = ({ colorVariant, isMoving, speedRef }) => {
   const cIdx = Math.abs(colorVariant) % CHILD_HOODIE_PALETTE.length;
-  const geos = useMemo(() => getSharedSculptGeos(), []);
+  const geos = useMemo(() => getHumanGeos(), []);
 
   const pelvisRef = useRef<THREE.Group>(null);
   const spineRef = useRef<THREE.Group>(null);
@@ -190,13 +190,9 @@ const ChildFigure: React.FC<ChildFigureProps> = ({ colorVariant, isMoving, speed
     footRef: React.RefObject<THREE.Group>,
   ) => (
     <group ref={thighRef} position={[sideX, 0, 0]}>
-      <mesh geometry={Geo.sph(0.044, 8, 8)} material={joggerMat} />
-      <mesh position={[0, -0.115, 0]} geometry={Geo.cyl(0.046, 0.037, 0.23, 10)} material={joggerMat} />
+      <mesh scale={[0.70, 0.54, 0.70]} geometry={geos.thigh} material={joggerMat} />
       <group ref={kneeRef} position={[0, -0.23, 0]}>
-        <mesh geometry={Geo.sph(0.036, 8, 6)} material={joggerMat} />
-        <mesh position={[0, -0.109, 0]} geometry={Geo.cyl(0.037, 0.030, 0.218, 10)} material={joggerMat} />
-        <mesh position={[0, -0.205, 0]} geometry={Geo.cyl(0.033, 0.033, 0.018, 8)} material={hoodieTrimMat} />
-        {/* Ankle at y = 0.50 - 0.23 - 0.218 = 0.052; shoe scale 0.69 -> bottom exactly y = 0.000 */}
+        <mesh scale={[0.70, 0.56, 0.70]} geometry={geos.shin} material={joggerMat} />
         <group ref={footRef} position={[0, -0.218, 0]}>
           <SculptedShoe upperColor={cIdx % 2 === 0 ? '#e8e3d9' : '#2d3744'} soleColor="#f2eee6" scale={0.69} />
         </group>
@@ -206,17 +202,20 @@ const ChildFigure: React.FC<ChildFigureProps> = ({ colorVariant, isMoving, speed
 
   const renderChildArm = (
     sideX: number,
+    isLeft: boolean,
     shoulderRef: React.RefObject<THREE.Group>,
     elbowRef: React.RefObject<THREE.Group>,
   ) => (
-    <group ref={shoulderRef} position={[sideX, 0.225, 0]}>
-      <mesh geometry={Geo.sph(0.038, 8, 6)} material={hoodieMat} />
-      <mesh position={[0, -0.088, 0]} geometry={Geo.cyl(0.035, 0.030, 0.175, 8)} material={hoodieMat} />
-      <group ref={elbowRef} position={[0, -0.175, 0]}>
-        <mesh geometry={Geo.sph(0.029, 8, 6)} material={hoodieMat} />
-        <mesh position={[0, -0.072, 0]} geometry={Geo.cyl(0.029, 0.025, 0.145, 8)} material={hoodieMat} />
-        <mesh position={[0, -0.142, 0]} geometry={Geo.cyl(0.027, 0.027, 0.016, 8)} material={hoodieTrimMat} />
-        <mesh position={[0, -0.165, 0.004]} geometry={Geo.sph(0.026, 8, 6)} material={skinMat} />
+    <group ref={shoulderRef} position={[sideX, 0.228, 0]}>
+      <mesh scale={[0.72, 0.62, 0.72]} geometry={geos.upperArm} material={hoodieMat} />
+      <group ref={elbowRef} position={[0, -0.172, 0]}>
+        <mesh scale={[0.72, 0.62, 0.72]} geometry={geos.forearm} material={hoodieMat} />
+        <mesh
+          position={[0, -0.138, 0.002]}
+          scale={0.72}
+          geometry={isLeft ? geos.handLeft : geos.handRight}
+          material={skinMat}
+        />
       </group>
     </group>
   );
@@ -232,16 +231,16 @@ const ChildFigure: React.FC<ChildFigureProps> = ({ colorVariant, isMoving, speed
 
       {/* Pelvis at y = 0.50 (legs + shoes reach y = 0.000) */}
       <group ref={pelvisRef} position={[0, 0.50, 0]}>
-        <mesh scale={[0.72, 0.65, 0.56]} geometry={geos.pelvis} material={joggerMat} />
+        <mesh scale={[0.72, 0.64, 0.68]} geometry={geos.pelvis} material={joggerMat} />
 
         {renderChildLeg(0.056, leftThighRef, leftKneeRef, leftFootRef)}
         {renderChildLeg(-0.056, rightThighRef, rightKneeRef, rightFootRef)}
 
         {/* Compact Cozy Hoodie Torso */}
         <group ref={spineRef} position={[0, 0.042, 0]}>
-          <mesh scale={[0.72, 0.62, 0.54]} geometry={geos.torso} material={hoodieMat} />
+          <mesh scale={[0.72, 0.62, 0.72]} geometry={geos.torsoFemale} material={hoodieMat} />
           {/* Hoodie Ribbed Hem */}
-          <mesh position={[0, -0.012, 0]} scale={[0.74, 1, 0.56]} geometry={Geo.cyl(0.132, 0.132, 0.032, 12)} material={hoodieTrimMat} />
+          <mesh position={[0, -0.012, 0]} scale={[0.74, 1, 0.56]} geometry={Geo.cyl(0.132, 0.132, 0.032, 14)} material={hoodieTrimMat} />
           {/* Front Kangaroo Pocket */}
           <mesh position={[0, 0.06, 0.088]} geometry={Geo.box(0.13, 0.068, 0.018)} material={hoodieMat} />
           {/* Sculpted Folded Hood draped around Back of Neck */}
@@ -263,18 +262,19 @@ const ChildFigure: React.FC<ChildFigureProps> = ({ colorVariant, isMoving, speed
             <SculptedDaypack color={cIdx === 0 ? '#30363f' : '#c69948'} scale={0.62} />
           </group>
 
-          {/* Child Articulated Arms */}
-          {renderChildArm(0.125, leftShoulderRef, leftElbowRef)}
-          {renderChildArm(-0.125, rightShoulderRef, rightElbowRef)}
+          {/* Child Seamless Shoulder-Tucked Arms */}
+          {renderChildArm(0.116, true, leftShoulderRef, leftElbowRef)}
+          {renderChildArm(-0.116, false, rightShoulderRef, rightElbowRef)}
 
-          {/* Neck & Proportionally Larger Charming Child Head (crown ≈ 1.05 m) */}
-          <mesh position={[0, 0.285, 0.004]} geometry={Geo.cyl(0.032, 0.038, 0.06, 10)} material={skinMat} />
-          <group ref={headRef} position={[0, 0.31, 0.004]}>
-            <group position={[0, 0.105, 0]}>
+          {/* Continuous Scaled Neck Overlapping Head Base (Zero Gap!) */}
+          <mesh scale={[0.76, 0.62, 0.76]} geometry={geos.neck} material={skinMat} />
+          <group ref={headRef} position={[0, 0.305, 0.004]}>
+            <group position={[0, 0.095, 0.006]}>
               <SculptedHead
                 skinColor={skinColor}
                 hairColor={hairColor}
-                hairStyle={cIdx % 2 === 0 ? 'bob' : 'fade'}
+                hairStyle={cIdx % 2 === 0 ? 'layered_bob' : 'curly_crop'}
+                seedOffset={cIdx * 2.1 + 0.5}
                 scale={0.86}
               />
             </group>
