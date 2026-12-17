@@ -26,7 +26,7 @@ export interface Rider {
   group_id:string|null; extra_clearance_cm:number; destination:number;
   action:"idle"|"player"|"step"|"refuse"|"exit"|"board"|"wait";
 }
-export type LanePlan = { lane_cm: number; move_cm: number; status: "CLEAR"|"SHIFTING"|"FULL" };
+export type LanePlan = { lane_cm: number; player_cm: number; move_cm: number; status: "CLEAR"|"SHIFTING"|"FULL" };
 export interface GuidanceFrame {
   comparison?: { base: LanePlan; actual: LanePlan } | null;
   event:"guidance_frame"; source:"sim"; seq:number; timestamp_ms:number;

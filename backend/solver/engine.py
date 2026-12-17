@@ -6,7 +6,7 @@ from solver.grid import raster, spacing
 from solver.optimizer import solve_shifts
 
 
-def solve(req):
+def solve(req, *, entry_spot=None):
     t = time.perf_counter()
     c, riders = LIFTS[req.lift_type], req.riders
     leaving = next((a for a in riders if a.id == req.exit_id), None)
@@ -15,10 +15,11 @@ def solve(req):
     kind = leaving.persona if leaving else req.request_type
     b = leaving.shape if leaving else body(kind, req.extra_clearance_cm)
     occ, edt = raster(c, riders)
-    path = check_corridor(c, others, kind, b, edt, end, req.guidance_enabled)
+    # A staged door position still needs the same swept-path and landing checks.
+    path = check_corridor(c, others, kind, b, edt, end or entry_spot, req.guidance_enabled)
     clear_now = bool(path)
     shifts = []
-    if not path and req.guidance_enabled:
+    if not path and req.guidance_enabled and entry_spot is None:
         plan = solve_shifts(c, others, kind, b, end, leaving)
         if plan:
             targets = {a.id:q for a,q in plan}

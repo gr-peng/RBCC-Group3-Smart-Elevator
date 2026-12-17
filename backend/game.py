@@ -127,7 +127,7 @@ class Game:
         self.phase = "pre_arrival"
         self.remaining = 8. if self.current_kind() == "elderly" else 6.
         if self.showcase:
-            self.remaining = 6. if self.floor == 7 else 2.5
+            self.remaining = 2.5
         self.start_task()
 
     def start_task(self):
@@ -153,19 +153,48 @@ class Game:
             return self.extra
         return self.pickup_extra if self.current_kind() == "luggage" else 0
 
+    def trip_plan(self, req):
+        if self.showcase and self.queue == ["player"]:
+            # Both experimental arms enter at the same place, just inside the sill.
+            return solve(req, entry_spot=(self.cabin.width / 2, 35))
+        plan = solve(req)
+        if not self.showcase or self.floor != 7 or self.queue != ["luggage"]:
+            return plan
+        # The person playing moves first. Check which NPC moves would actually
+        # remain necessary after that single step, before advertising a cue.
+        cue = next((s for s in plan["shift_assignments"] if s["rider_id"] == "player"), None)
+        if not cue:
+            return plan
+        me = self.people["player"]
+        dest = cue["to_xy"]
+        if any(swept(me.shape, me.xy, dest, a.shape, a.xy) for a in req.riders if a.id != me.id):
+            return plan
+        after = [a.at(dest) if a.id == me.id else a for a in req.riders]
+        follow = solve(req.model_copy(update={"riders": after}))
+        if follow["lobby_status"] != "FULL" and all(s["rider_id"] != me.id for s in follow["shift_assignments"]):
+            plan.update(shift_assignments=[cue, *follow["shift_assignments"]],
+                        lane_path_cm=follow["lane_path_cm"], clear_corridor_poly=follow["clear_corridor_poly"],
+                        incoming_spot=follow["incoming_spot"])
+        return plan
+
+    def player_cue(self):
+        return self.showcase and self.plan and any(
+            s["rider_id"] == "player" for s in self.plan["shift_assignments"])
+
     def replan(self):
         riders = list(self.people.values())
         req = Solve(lift_type=self.round["lift_type"], riders=riders,
                     request_type=self.current_kind(), guidance_enabled=self.guidance,
                     exit_id=self.exiting[0] if self.exiting else None,
                     extra_clearance_cm=self.buffer())
-        self.plan = solve(req)
+        self.plan = self.trip_plan(req)
         # Compare the exact same snapshot before anybody moves, not two different rides.
         if self.showcase and self.floor == 7 and self.comparison is None and self.queue == ["luggage"]:
-            base = solve(req.model_copy(update={"extra_clearance_cm":0}))
+            base = self.trip_plan(req.model_copy(update={"extra_clearance_cm":0}))
             def measure(p):
                 return dict(lane_cm=p["lane_width_cm"], status=p["lobby_status"],
-                            move_cm=sum(a["shift_cm"] for a in p["shift_assignments"]))
+                            player_cm=sum(a["shift_cm"] for a in p["shift_assignments"] if a["rider_id"]=="player"),
+                            move_cm=sum(a["shift_cm"] for a in p["shift_assignments"] if a["rider_id"]!="player"))
             self.comparison = dict(base=measure(base), actual=measure(self.plan))
         shifts = self.plan["shift_assignments"]
         for s in shifts:
@@ -307,6 +336,10 @@ class Game:
             self.waited = True
             self.phase, self.remaining = "wait_next", 12.
         if self.phase == "exchange":
+            # No timeout on a manual demonstration. Only a new player pose or
+            # switching off guidance can release the outstanding player cue.
+            if self.player_cue():
+                return
             if status == "CLEAR":
                 self.begin_walk()
             elif status == "FULL" or self.grace <= 0:
@@ -360,6 +393,13 @@ class Game:
                      not self.waited if "player" in self.people else None), events=list(self.log)))
         if self.showcase:
             f["comparison"] = self.comparison
+            if self.player_cue():
+                # Do not show the incoming rider's target over the player's ring.
+                f["incoming_spot"] = None
+                f["shift_assignments"] = [s for s in f["shift_assignments"] if s["rider_id"] == "player"]
+                for rider in f["riders"]:
+                    if rider["action"] == "step":
+                        rider["action"] = "idle"
             if self.queue and self.queue[0] != "player" and (not self.walk or self.exiting):
                 f["riders"].append(self.approaching().wire("wait"))
         return f

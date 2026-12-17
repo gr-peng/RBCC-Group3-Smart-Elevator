@@ -25,6 +25,7 @@ export class LiveWebSocketAdapter {
   private timer?: number;
   private preset?: Preset;
   private lastSeq = -1;
+  private requestedStep?: { x: number; y: number; until: number };
   private samples = 0;
   private clear = 0;
   private spacing = 0;
@@ -42,6 +43,7 @@ export class LiveWebSocketAdapter {
     this.preset = this.frame = this.pendingFloor = undefined;
     this.awaitingPose = false;
     this.lastSeq = -1;
+    this.requestedStep = undefined;
     this.samples = this.clear = this.spacing = 0;
   }
 
@@ -87,6 +89,7 @@ export class LiveWebSocketAdapter {
         try { msg = JSON.parse(evt.data); }
         catch { this.fail('Invalid session JSON'); return; }
         if (msg?.event === 'error') {
+          this.requestedStep = undefined;
           this.awaitingPose = false;
           this.pendingFloor = undefined;
           onReject(msg.message);
@@ -111,6 +114,14 @@ export class LiveWebSocketAdapter {
           this.fail('This rider needs a wider doorway. Choose a larger lift.');
           return;
         }
+        // A batch may still contain positions from before the button press.
+        // Do not pull the player back to the door while awaiting confirmation.
+        const pending = this.requestedStep;
+        if (pending) {
+          const me = msg.riders.find(r => r.id === 'player');
+          if (performance.now() < pending.until && me && (me.x_cm !== pending.x || me.y_cm !== pending.y)) return;
+          this.requestedStep = undefined;
+        }
         this.frame = msg;
         if (showcase) trackStop(msg);
         if (typeof msg.metrics.doorway_clear === 'boolean') {
@@ -131,6 +142,9 @@ export class LiveWebSocketAdapter {
 
   send(event: ClientEvent) {
     if (this.ws?.readyState !== WebSocket.OPEN) return false;
+    if (event.event === 'player_state' && this.frame?.shift_assignments.some(a => a.rider_id === 'player')) {
+      this.requestedStep = { x: event.x_cm, y: event.y_cm, until: performance.now() + 4000 };
+    }
     this.ws.send(JSON.stringify(event));
     return true;
   }

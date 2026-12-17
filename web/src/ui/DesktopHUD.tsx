@@ -71,6 +71,7 @@ const BottomActionPill: React.FC = () => {
 
   const showcase = useVision(s => s.showcase);
   const stopAction = useVision(s => s.action);
+  const playerStep = useGameStore(s => s.guidanceFrame?.shift_assignments.find(a => a.rider_id === 'player'));
   React.useEffect(() => {
     if (!showcase || phase !== 'doors_open' || snapTarget || paused) return;
     const timer = window.setTimeout(() => pressInteriorFloor(1), 850);
@@ -88,6 +89,21 @@ const BottomActionPill: React.FC = () => {
     <div className="sm-surface-dark px-4 py-3 text-sm font-bold">Boarding at F10 · Next stop F7</div>
   );
 
+  if (showcase && !paused && phase === 'mid_ride_shift' && playerStep) {
+    const direction = Math.abs(playerStep.to_xy[0] - playerStep.from_xy[0]) < 1 ? 'back'
+      : playerStep.to_xy[0] < playerStep.from_xy[0] ? 'left' : 'right';
+    return (
+      <button type="button" onClick={snapPlayerToSpot} disabled={!!snapTarget}
+        className="sm-btn sm-action sm-anim-enter pointer-events-auto flex items-center gap-4 px-5 py-3 text-left">
+        <kbd className="sm-key !h-8 !min-w-8">E</kbd>
+        <span className="flex flex-col">
+          <span className="text-base font-bold">{snapTarget ? 'Moving to the ring…' :
+            'Step ' + direction + ' ' + playerStep.shift_cm + ' cm'}</span>
+          <span className="text-[12px] font-medium">F{currentFloor} · Clear the entrance for the traveler</span>
+        </span>
+      </button>
+    );
+  }
   if (paused) {
     return (
       <div role="status" className="sm-surface-dark flex items-center gap-2 px-4 py-2 text-sm font-bold">
@@ -346,7 +362,7 @@ export const DesktopHUD: React.FC = () => {
 
   const live = useNetworkStore(s => s.connectionStatus === 'live_sim');
   const phaseStatus = useGameStore(s => live ? s.guidanceFrame?.lobby_status : undefined);
-  const shift = useGameStore(s => live ? s.maxShiftObserved : 0);
+  const shift = useGameStore(s => live ? s.guidanceFrame?.shift_assignments[0] : undefined);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   const def = getScenarioDefinition(scenarioId);
   const moving = phase === 'riding' || phase === 'mid_ride_shift';
@@ -471,7 +487,7 @@ export const DesktopHUD: React.FC = () => {
         <div data-testid="server-status" className="sm-surface pointer-events-none absolute left-3 top-[64px] flex items-center gap-2 px-2.5 py-1.5 font-mono text-[11px] font-bold sm:left-4">
           <span className="h-2 w-2 rounded-full bg-emerald-600" />FastAPI · SIM
           {phaseStatus && <span className="border-l border-ink/30 pl-2">{phaseStatus}</span>}
-          {shift > 0 && <span className="border-l border-ink/30 pl-2">Shift target {Math.round(shift)} cm</span>}
+          {shift && <span className="border-l border-ink/30 pl-2">{shift.rider_id === 'player' ? 'YOU' : 'NPC'} · {shift.shift_cm} cm</span>}
         </div>
       )}
 

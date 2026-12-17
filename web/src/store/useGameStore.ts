@@ -632,7 +632,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       const dx = nextSnap[0] - nextPX;
       const dy = nextSnap[1] - nextPY;
       const dist = Math.hypot(dx, dy);
-      const speed = playerWalkSpeedCmS(state);
+      const manualShift = live && state.phase === 'mid_ride_shift' && useVision.getState().showcase;
+      const speed = manualShift ? 46 : playerWalkSpeedCmS(state);
       if (dist <= speed * clampedDt + 1.5) {
         nextPX = nextSnap[0];
         nextPY = nextSnap[1];
@@ -1210,7 +1211,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     let assistIn: number | null = null;
     let fire: AssistKind | null = null;
 
-    const assistable = kind === 'call' || kind === 'glide' || kind === 'press' || kind === 'shift';
+    const manualStep = kind === 'shift' && live && useVision.getState().showcase;
+    const assistable = !manualStep && (kind === 'call' || kind === 'glide' || kind === 'press' || kind === 'shift');
     const holdPressAssist = kind === 'press' && (s.autoBoardHeld || s.autoBoardTimerSec !== null);
     if (s.autoAssistEnabled && assistable && !holdPressAssist) {
       const base = LOOP_TIMING.assist[kind];
@@ -1752,7 +1754,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       if (live) {
         if (state.snapTarget || live.awaitingPose) return;
         if (state.playerInCabin) {
-          if (state.phase === 'mid_ride_shift') state.snapPlayerToSpot();
+          if (state.phase === 'mid_ride_shift' && !useVision.getState().showcase) state.snapPlayerToSpot();
           return;
         }
         if (doorsPassable && inDoorSpan && ny >= -18 && dyCm > 0) return state.snapPlayerToSpot();

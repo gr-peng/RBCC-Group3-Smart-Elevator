@@ -497,6 +497,10 @@ export const FloorProjection: React.FC<FloorProjectionProps> = React.memo(({
                 <mesh
                   position={[tx, 0.0085, tz]}
                   rotation={[-Math.PI / 2, 0, 0]}
+                  onClick={sh.rider_id === 'player' ? (e) => {
+                    e.stopPropagation();
+                    onClickSpot?.();
+                  } : undefined}
                   geometry={sharedRingGeo}
                   material={sharedRingMat}
                 />

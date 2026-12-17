@@ -56,9 +56,9 @@ def scenario(options):
         if (case, lift, persona) != (4, "large", "comfort") or floor < 8:
             raise ValueError("The two-stop demo needs a commuter in the large lift above F7")
         title = "Make room at the door"
-        # Two 50 cm commuters leave a 75 cm opening between their shoulders.
-        add(m-62.5,40)
-        add(m+62.5,40)
+        # Keep the sill clear for the player, with a free pocket to their left.
+        add(40,115)
+        add(w-35,75)
         stop(7,"luggage")
         stop(4,"stroller")
         stops[-1]["exiting"] = ["pickup_1"]

@@ -1,3 +1,4 @@
+import { VisionPanel } from '../ui/VisionPanel';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { createXRStore, XR } from '@react-three/xr';
@@ -419,6 +420,7 @@ export const VrGamePage: React.FC = () => {
 
       {launchedMode === 'touch' && (
         <>
+          <VisionPanel compact />
           <TouchControls
             moveVecRef={touchMoveRef}
             gyroEnabled={gyroEnabled}

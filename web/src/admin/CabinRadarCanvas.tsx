@@ -6,6 +6,7 @@ interface CabinRadarCanvasProps {
   telemetry: DeviceTelemetry;
   width?: number;
   height?: number;
+  playerView?: boolean;
 }
 
 const ARCHETYPE_COLORS: Record<string, string> = {
@@ -30,6 +31,7 @@ export const CabinRadarCanvas: React.FC<CabinRadarCanvasProps> = ({
   telemetry,
   width = 280,
   height = 170,
+  playerView = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -41,7 +43,7 @@ export const CabinRadarCanvas: React.FC<CabinRadarCanvasProps> = ({
 
     const spec = getLiftSpec(telemetry.liftType);
     const padTop = 14;
-    const padBottom = 34; // room for lobby space below y = 0
+    const padBottom = playerView ? 40 : 34; // room for lobby space below y = 0
     const padX = 16;
 
     const availW = width - padX * 2;
@@ -146,8 +148,21 @@ export const CabinRadarCanvas: React.FC<CabinRadarCanvasProps> = ({
         ctx.stroke();
 
         ctx.beginPath();
-        ctx.arc(tx, ty, 8, 0, Math.PI * 2);
+        ctx.arc(tx, ty, sh.rider_id === 'player' && playerView ? 11 : 8, 0, Math.PI * 2);
         ctx.stroke();
+        if (playerView && sh.rider_id === 'player') {
+          ctx.save();
+          ctx.translate(tx, ty);
+          ctx.rotate(Math.atan2(ty - fy, tx - fx));
+          ctx.strokeStyle = '#faf089';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(-19, -5);
+          ctx.lineTo(-12, 0);
+          ctx.lineTo(-19, 5);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
 
       // Incoming YOUR SPOT ring
@@ -165,7 +180,7 @@ export const CabinRadarCanvas: React.FC<CabinRadarCanvasProps> = ({
 
     // NPC Riders
     for (const r of telemetry.riders) {
-      const clampedY = Math.max(-28, r.y_cm);
+      const clampedY = Math.max(playerView ? -34 : -28, r.y_cm);
       const [rx, ry] = toPx(r.x_cm, clampedY);
       const rad = Math.max(4.5, r.radius_cm * scale * 0.62);
       ctx.fillStyle = r.staring_phone ? '#ef4444' : ARCHETYPE_COLORS[r.archetype] ?? '#e5e7eb';
@@ -201,15 +216,20 @@ export const CabinRadarCanvas: React.FC<CabinRadarCanvasProps> = ({
     ctx.fillStyle = 'rgba(242,241,236,0.75)';
     ctx.font = 'bold 9px "JetBrains Mono", monospace';
     ctx.fillText(`${spec.width_cm}×${spec.depth_cm}cm`, 6, 11);
-    ctx.fillText(`CLR ${telemetry.metrics.doorway_clearance_cm}cm`, width - 66, 11);
-  }, [telemetry, width, height]);
+    if (playerView) {
+      ctx.textAlign = 'right';
+      ctx.fillText('F' + telemetry.currentFloor + '  ' + (telemetry.doorOpenProgress > .3 ? 'OPEN' : 'CLOSED'), width - 6, 11);
+      ctx.textAlign = 'left';
+    } else ctx.fillText(`CLR ${telemetry.metrics.doorway_clearance_cm}cm`, width - 66, 11);
+  }, [telemetry, width, height, playerView]);
 
   return (
     <canvas
       ref={canvasRef}
       width={width}
       height={height}
-      className="block h-[170px] w-full bg-slatefloor"
+      aria-label="Live simulated cabin map"
+      className={playerView ? 'block h-auto w-full bg-slatefloor' : 'block h-[170px] w-full bg-slatefloor'}
     />
   );
 };

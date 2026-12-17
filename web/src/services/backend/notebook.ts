@@ -13,7 +13,7 @@ export const aiDemo = demoParams.get('ai') === '1' && demoParams.get('backend') 
 
 export const showcaseRoute = aiDemo && demoParams.get('case') === '4' && demoParams.get('showcase') !== '0';
 
-type Result = { provider: string; object_label: string; extra_clearance_cm: number; fallback_reason?: string };
+type Result = { provider: string; model?: string; footprint_class?: string; object_label: string; extra_clearance_cm: number; fallback_reason?: string };
 type Vision = {
   showcase?: boolean;
   comparison?: GuidanceFrame['comparison'];
@@ -30,7 +30,8 @@ export function trackStop(f: GuidanceFrame) {
   const name = rider?.persona === 'stroller' ? 'Stroller' : 'Traveler';
   const action = walking ? name + (walking.action === 'exit' ? ' leaving the lift' : ' boarding')
     : f.lobby_status === 'FULL' ? 'No clear route'
-    : f.lobby_status === 'SHIFTING' ? 'Opening a wider lane'
+    : f.shift_assignments.some(a => a.rider_id === 'player') ? 'Your move · traveler waiting'
+    : f.lobby_status === 'SHIFTING' ? 'Making room for the ' + name.toLowerCase()
     : f.exit_id ? 'Let the traveler exit first'
     : waiting ? name + ' waiting · lane clear'
     : last ? (last.kind === 'stroller' ? 'Stroller' : 'Traveler') + ' ' + last.result : '';
