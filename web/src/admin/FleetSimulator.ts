@@ -58,6 +58,9 @@ interface SimBotInstance {
   timeSavedSec: number;
   externalLobbyState: ExternalLobbyState;
   activeBypassEvent: BypassEventBanner | null;
+  cabinShaftYOffsetM: number;
+  transomCarFloor: number | null;
+  car2SpawnedInWaitNext: boolean;
 }
 
 const DEMO_FLEET_PRESETS: {
@@ -171,6 +174,9 @@ export class FleetSimulator {
       timeSavedSec: 0,
       externalLobbyState: 'idle',
       activeBypassEvent: null,
+      cabinShaftYOffsetM: scenario.animate_shaft_passby ? 3.0 : 0,
+      transomCarFloor: scenario.animate_shaft_passby ? scenario.start_floor + 2 : null,
+      car2SpawnedInWaitNext: false,
     };
   }
 
@@ -342,6 +348,9 @@ export class FleetSimulator {
     bot.timeSavedSec = 0;
     bot.externalLobbyState = 'idle';
     bot.activeBypassEvent = null;
+    bot.cabinShaftYOffsetM = next.animate_shaft_passby ? 3.0 : 0;
+    bot.transomCarFloor = next.animate_shaft_passby ? next.start_floor + 2 : null;
+    bot.car2SpawnedInWaitNext = false;
   }
 
   public tick(dt: number): DeviceTelemetry[] {
@@ -377,6 +386,14 @@ export class FleetSimulator {
         // Advance simplified realistic game loop
         if (bot.phase === 'pre_arrival') {
           bot.preArrivalSec = Math.max(0, bot.preArrivalSec - dt);
+          if (bot.scenario.animate_shaft_passby) {
+            const arriveFrac = Math.max(0, Math.min(1, 1 - bot.preArrivalSec / 4.2));
+            bot.cabinShaftYOffsetM = Math.pow(1 - arriveFrac, 1.15) * 3.0;
+            bot.transomCarFloor = Math.max(
+              bot.currentFloor,
+              Math.round(bot.currentFloor + (1 - arriveFrac) * 2.0),
+            );
+          }
           const frame = this.solveForBot(bot);
           if (bot.guidanceEnabled && frame.shift_assignments.length > 0) {
             const map = new Map(frame.shift_assignments.map((s) => [s.rider_id, s.to_xy]));
@@ -386,14 +403,76 @@ export class FleetSimulator {
             });
           }
           if (bot.preArrivalSec <= 0) {
+            if (bot.scenario.starts_full_wait_next) {
+              bot.phase = 'wait_next';
+              bot.preArrivalSec = 6.8;
+              bot.car2SpawnedInWaitNext = false;
+              bot.cabinShaftYOffsetM = 0;
+              bot.transomCarFloor = bot.currentFloor;
+              bot.skippedStops += 1;
+              bot.timeSavedSec += 12;
+              const fStr = String(bot.currentFloor).padStart(2, '0');
+              bot.activeBypassEvent = {
+                floor: bot.currentFloor,
+                kind: 'lobby_full_passby',
+                headline: `F${fStr} BYPASSED · FULL CAR 1 PASSING`,
+                detail: 'Full car gliding past without stopping · Car 2 dispatched',
+                timeSavedSec: 12,
+                expiresAt: Date.now() + 5600,
+              };
+            } else {
+              bot.phase = 'doors_open';
+              bot.phaseTimerSec = 3.6;
+              bot.cabinShaftYOffsetM = 0;
+              bot.transomCarFloor = null;
+              if (frame.incoming_spot) {
+                bot.playerTargetXcm = frame.incoming_spot.x_cm;
+                bot.playerTargetYcm = frame.incoming_spot.y_cm;
+              } else {
+                bot.playerTargetXcm = doorCX;
+                bot.playerTargetYcm = Math.round(spec.depth_cm * 0.45);
+              }
+            }
+          }
+        } else if (bot.phase === 'wait_next') {
+          bot.preArrivalSec = Math.max(0, bot.preArrivalSec - dt);
+          if (bot.preArrivalSec > 3.5) {
+            const passFrac = Math.max(0, Math.min(1, (6.8 - bot.preArrivalSec) / 3.3));
+            bot.cabinShaftYOffsetM = -passFrac * 3.5;
+            bot.transomCarFloor = Math.max(1, Math.round(bot.currentFloor - passFrac * 2.4));
+          } else {
+            if (!bot.car2SpawnedInWaitNext) {
+              const waitingLobby = bot.riders.filter((r) => !r.in_cabin);
+              bot.riders = [
+                createNpcEntity({
+                  archetype: 'commuter',
+                  x_cm: Math.round(spec.width_cm * 0.25),
+                  y_cm: Math.round(spec.depth_cm * 0.75),
+                  spec,
+                  in_cabin: true,
+                  dest_floor: 1,
+                }),
+                ...waitingLobby,
+              ];
+              bot.car2SpawnedInWaitNext = true;
+              bot.scenario = { ...bot.scenario, starts_full_wait_next: false };
+            }
+            const arrFrac = Math.max(0, Math.min(1, (3.5 - bot.preArrivalSec) / 3.5));
+            bot.cabinShaftYOffsetM = Math.pow(1 - arrFrac, 1.4) * 3.1;
+            bot.transomCarFloor = Math.max(
+              bot.currentFloor,
+              Math.round(bot.currentFloor + (1 - arrFrac) * 2.0),
+            );
+          }
+          if (bot.preArrivalSec <= 0) {
             bot.phase = 'doors_open';
             bot.phaseTimerSec = 3.6;
+            bot.cabinShaftYOffsetM = 0;
+            bot.transomCarFloor = null;
+            const frame = this.solveForBot(bot);
             if (frame.incoming_spot) {
               bot.playerTargetXcm = frame.incoming_spot.x_cm;
               bot.playerTargetYcm = frame.incoming_spot.y_cm;
-            } else {
-              bot.playerTargetXcm = doorCX;
-              bot.playerTargetYcm = Math.round(spec.depth_cm * 0.45);
             }
           }
         } else if (bot.phase === 'doors_open') {
@@ -612,6 +691,8 @@ export class FleetSimulator {
       activeBypassEvent: bot.activeBypassEvent,
       skippedStops: bot.skippedStops,
       timeSavedSec: bot.timeSavedSec,
+      cabinShaftYOffsetM: Math.round(bot.cabinShaftYOffsetM * 100) / 100,
+      transomCarFloor: bot.transomCarFloor ?? bot.currentFloor,
       preArrivalSec: Math.ceil(bot.preArrivalSec),
       currentFloor: bot.currentFloor,
       targetFloor: 1,

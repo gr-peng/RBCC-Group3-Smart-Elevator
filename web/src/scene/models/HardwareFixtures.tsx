@@ -24,6 +24,8 @@ interface HardwareFixturesProps {
   einkSubtitle?: string;
   copStatusBanner?: string;
   standbyNoIntervention?: boolean;
+  einkPassByMode?: boolean;
+  section?: 'all' | 'lobby' | 'cabin';
   onSelectHallRequest: (req: HallRequestType) => void;
   onPressHallCall: () => void;
   onPressInteriorFloor: (floor: number) => void;
@@ -121,6 +123,8 @@ export const HardwareFixtures: React.FC<HardwareFixturesProps> = React.memo(({
   einkSubtitle,
   copStatusBanner,
   standbyNoIntervention = false,
+  einkPassByMode = false,
+  section = 'all',
   onSelectHallRequest,
   onPressHallCall,
   onPressInteriorFloor,
@@ -143,8 +147,15 @@ export const HardwareFixtures: React.FC<HardwareFixturesProps> = React.memo(({
   const isOverhead = cameraMode === 'overhead_tof';
 
   const einkTex = useMemo(
-    () => getEInkStripTexture(lobbyStatus, preArrivalSec, einkSubtitle, standbyNoIntervention),
-    [lobbyStatus, preArrivalSec, einkSubtitle, standbyNoIntervention],
+    () =>
+      getEInkStripTexture(
+        lobbyStatus,
+        preArrivalSec,
+        einkSubtitle,
+        standbyNoIntervention,
+        einkPassByMode,
+      ),
+    [lobbyStatus, preArrivalSec, einkSubtitle, standbyNoIntervention, einkPassByMode],
   );
   const comfortTex = useMemo(
     () => getHallPadIconTexture('comfort', hallRequestSelected === 'comfort'),
@@ -297,9 +308,11 @@ export const HardwareFixtures: React.FC<HardwareFixturesProps> = React.memo(({
   };
 
   return (
-    <group name="interactive-hardware-fixtures">
-      {/* 1. Lobby E-Ink Status Strip (mounted cleanly above hoistway portal) */}
-      <group position={[doorCenterX, doorH + 0.36, halfD + 0.14]}>
+    <group name={`interactive-hardware-fixtures-${section}`}>
+      {section !== 'cabin' && (
+        <>
+          {/* 1. Lobby E-Ink Status Strip (mounted cleanly above hoistway portal) */}
+          <group position={[doorCenterX, doorH + 0.36, halfD + 0.14]}>
         {/* Outer brushed aluminum structural trim */}
         <mesh position={[0, 0, -0.006]}>
           <boxGeometry args={[Math.min(1.48, spec.door_width_cm / 100 + 0.35), 0.264, 0.024]} />
@@ -410,10 +423,16 @@ export const HardwareFixtures: React.FC<HardwareFixturesProps> = React.memo(({
           onHoverChange={(h) => handleHover('hall_call', h)}
         />
       </group>
+        </>
+      )}
 
       {/* 3. Interior Cabin Control Operating Panels (Primary Right + Dual Left on Large/Huge) */}
-      {renderCopPanel('right')}
-      {spec.dual_cop && renderCopPanel('left')}
+      {section !== 'lobby' && (
+        <>
+          {renderCopPanel('right')}
+          {spec.dual_cop && renderCopPanel('left')}
+        </>
+      )}
     </group>
   );
 });

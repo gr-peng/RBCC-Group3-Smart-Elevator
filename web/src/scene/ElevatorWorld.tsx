@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { Environment, Lightformer } from '@react-three/drei';
 import { useThree } from '@react-three/fiber';
 import { getLiftSpec, type LiftClassId } from '../engine/liftSpecs';
@@ -44,6 +44,10 @@ export interface ElevatorWorldProps {
   copStatusBanner?: string;
   standbyNoIntervention?: boolean;
   standbyQuiet?: boolean;
+  cabinShaftYOffsetM?: number;
+  transomCarFloor?: number;
+  playerInCabin?: boolean;
+  einkPassByMode?: boolean;
   forceShowPlayerAvatar?: boolean;
   onSelectHallRequest?: (req: HallRequestType) => void;
   onPressHallCall?: () => void;
@@ -141,6 +145,10 @@ export const ElevatorWorld: React.FC<ElevatorWorldProps> = React.memo(({
   copStatusBanner,
   standbyNoIntervention = false,
   standbyQuiet = false,
+  cabinShaftYOffsetM = 0,
+  transomCarFloor,
+  playerInCabin,
+  einkPassByMode = false,
   forceShowPlayerAvatar = false,
   onSelectHallRequest = NOOP,
   onPressHallCall = NOOP,
@@ -149,8 +157,14 @@ export const ElevatorWorld: React.FC<ElevatorWorldProps> = React.memo(({
   onClickSpot,
 }) => {
   const spec = getLiftSpec(liftType);
-  const isMoving = phase === 'riding' || (phase === 'mid_ride_shift' && preArrivalSec > 0);
+  const shaftActive = Math.abs(cabinShaftYOffsetM) > 0.02 || phase === 'wait_next';
+  const isMoving =
+    phase === 'riding' || (phase === 'mid_ride_shift' && preArrivalSec > 0) || shaftActive;
   const showPlayerAvatar = forceShowPlayerAvatar || cameraMode !== 'first_person';
+  const effectivePlayerInCabin = playerInCabin ?? playerYcm >= 10;
+
+  const inCabinRiders = useMemo(() => riders.filter((r) => r.in_cabin), [riders]);
+  const lobbyRiders = useMemo(() => riders.filter((r) => !r.in_cabin), [riders]);
 
   return (
     <group name="space-matters-world">
@@ -158,21 +172,70 @@ export const ElevatorWorld: React.FC<ElevatorWorldProps> = React.memo(({
       <WebGLContextGuard />
       <StudioEnvironment cabinHeightM={spec.height_cm / 100} />
 
-      {/* Parametric Cabin + Lobby + Fixtures + Floor Projection + Avatars */}
-      <CabinArchitecture
-        spec={spec}
-        doorOpenProgress={doorOpenProgress}
-        cameraMode={cameraMode}
-        currentFloor={currentFloor}
-        isMoving={isMoving}
-      />
+      {/* Moving Elevator Car Assembly (translates vertically during lobby pass-by / arrival!) */}
+      <group name="elevator-car-carriage" position={[0, cabinShaftYOffsetM, 0]}>
+        <CabinArchitecture
+          spec={spec}
+          doorOpenProgress={doorOpenProgress}
+          cameraMode={cameraMode}
+          currentFloor={transomCarFloor ?? currentFloor}
+          isMoving={isMoving}
+        />
 
+        <HardwareFixtures
+          spec={spec}
+          cameraMode={cameraMode}
+          lobbyStatus={lobbyStatus}
+          preArrivalSec={preArrivalSec}
+          hallRequestSelected={hallRequestSelected}
+          callActive={phase === 'pre_arrival' || phase === 'wait_next'}
+          pressedFloors={pressedFloors}
+          currentFloor={transomCarFloor ?? currentFloor}
+          einkSubtitle={einkSubtitle}
+          copStatusBanner={copStatusBanner}
+          standbyNoIntervention={standbyNoIntervention}
+          einkPassByMode={einkPassByMode}
+          section="cabin"
+          onSelectHallRequest={onSelectHallRequest}
+          onPressHallCall={onPressHallCall}
+          onPressInteriorFloor={onPressInteriorFloor}
+          onPressDoorControl={onPressDoorControl}
+        />
+
+        <FloorProjection
+          spec={spec}
+          guidanceEnabled={guidanceEnabled}
+          lobbyStatus={lobbyStatus}
+          shiftAssignments={shiftAssignments}
+          incomingSpot={incomingSpot}
+          clearCorridorPoly={clearCorridorPoly}
+          exitCorridorPoly={exitCorridorPoly}
+          privacyBlobGrid={privacyBlobGrid}
+          cameraMode={cameraMode}
+          standbyQuiet={standbyQuiet}
+          onClickSpot={onClickSpot}
+        />
+
+        <RiderAvatars
+          spec={spec}
+          riders={inCabinRiders}
+          showPlayerAvatar={showPlayerAvatar && effectivePlayerInCabin}
+          playerPersona={playerPersona}
+          playerXcm={playerXcm}
+          playerYcm={playerYcm}
+          playerYawRad={playerYawRad}
+        />
+      </group>
+
+      {/* Stationary Lobby Architecture, Hall Controls & Waiting Passengers */}
       <LobbyArchitecture
         spec={spec}
         currentFloor={currentFloor}
+        transomCarFloor={transomCarFloor}
         isMoving={isMoving}
         cameraMode={cameraMode}
         externalLobbyState={externalLobbyState}
+        shaftActive={shaftActive}
       />
 
       <HardwareFixtures
@@ -187,30 +250,18 @@ export const ElevatorWorld: React.FC<ElevatorWorldProps> = React.memo(({
         einkSubtitle={einkSubtitle}
         copStatusBanner={copStatusBanner}
         standbyNoIntervention={standbyNoIntervention}
+        einkPassByMode={einkPassByMode}
+        section="lobby"
         onSelectHallRequest={onSelectHallRequest}
         onPressHallCall={onPressHallCall}
         onPressInteriorFloor={onPressInteriorFloor}
         onPressDoorControl={onPressDoorControl}
       />
 
-      <FloorProjection
-        spec={spec}
-        guidanceEnabled={guidanceEnabled}
-        lobbyStatus={lobbyStatus}
-        shiftAssignments={shiftAssignments}
-        incomingSpot={incomingSpot}
-        clearCorridorPoly={clearCorridorPoly}
-        exitCorridorPoly={exitCorridorPoly}
-        privacyBlobGrid={privacyBlobGrid}
-        cameraMode={cameraMode}
-        standbyQuiet={standbyQuiet}
-        onClickSpot={onClickSpot}
-      />
-
       <RiderAvatars
         spec={spec}
-        riders={riders}
-        showPlayerAvatar={showPlayerAvatar}
+        riders={lobbyRiders}
+        showPlayerAvatar={showPlayerAvatar && !effectivePlayerInCabin}
         playerPersona={playerPersona}
         playerXcm={playerXcm}
         playerYcm={playerYcm}

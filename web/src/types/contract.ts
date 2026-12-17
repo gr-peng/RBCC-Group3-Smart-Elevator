@@ -317,7 +317,7 @@ export interface JevDecisionPayload {
 
 export interface BypassEventBanner {
   floor: number;
-  kind: 'skip_full' | 'skip_empty_lobby' | 'jev_skip' | 'jev_stop';
+  kind: 'skip_full' | 'skip_empty_lobby' | 'lobby_full_passby' | 'jev_skip' | 'jev_stop';
   headline: string;
   detail: string;
   timeSavedSec: number;
@@ -406,6 +406,7 @@ export interface ScenarioConfig {
   initial_cabin_riders: RiderEntity[];
   mid_ride_stops: MidRideStopEvent[];
   starts_full_wait_next?: boolean;
+  animate_shaft_passby?: boolean;
   starts_in_cabin?: boolean;
   player_spawn_cm?: [number, number];
   default_camera_mode?: 'first_person' | 'cutaway' | 'overhead_tof';

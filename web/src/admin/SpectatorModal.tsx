@@ -67,7 +67,9 @@ export const SpectatorModal: React.FC<SpectatorModalProps> = ({
   onSendCommand,
 }) => {
   const [viewMode, setViewMode] = useState<CameraMode>(() =>
-    telemetry.scenarioId === 'skip_empty_lobby' ? 'cutaway' : 'first_person',
+    telemetry.scenarioId === 'skip_empty_lobby' || telemetry.scenarioId === 'truly_full_wait_next'
+      ? 'cutaway'
+      : 'first_person',
   );
   const [toastText, setToastText] = useState('');
   const spec = getLiftSpec(telemetry.liftType);
@@ -84,6 +86,7 @@ export const SpectatorModal: React.FC<SpectatorModalProps> = ({
   if (telemetry.activeBypassEvent) {
     const f = String(telemetry.activeBypassEvent.floor).padStart(2, '0');
     if (telemetry.activeBypassEvent.kind === 'skip_full') copStatusBanner = `SKIP F${f} · CAR FULL`;
+    else if (telemetry.activeBypassEvent.kind === 'lobby_full_passby') copStatusBanner = `BYPASS F${f} · FULL`;
     else if (telemetry.activeBypassEvent.kind === 'skip_empty_lobby') copStatusBanner = `CANCEL F${f} · EMPTY`;
     else if (telemetry.activeBypassEvent.kind === 'jev_skip') copStatusBanner = `JEV SKIP · F${f}`;
     else copStatusBanner = `JEV STOP · F${f}`;
@@ -203,6 +206,10 @@ export const SpectatorModal: React.FC<SpectatorModalProps> = ({
               copStatusBanner={copStatusBanner}
               standbyNoIntervention={standbyNoIntervention}
               standbyQuiet={standbyQuiet}
+              cabinShaftYOffsetM={telemetry.cabinShaftYOffsetM ?? 0}
+              transomCarFloor={telemetry.transomCarFloor ?? telemetry.currentFloor}
+              playerInCabin={telemetry.playerInCabin}
+              einkPassByMode={telemetry.scenarioId === 'truly_full_wait_next'}
               forceShowPlayerAvatar={viewMode !== 'first_person'}
             />
             <SpectatorCameraSync telemetry={telemetry} viewMode={viewMode} />

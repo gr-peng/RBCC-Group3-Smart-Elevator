@@ -186,10 +186,11 @@ export const FleetControlsDrawer: React.FC<FleetControlsDrawerProps> = ({
                   { id: 'vienna_door_hog' as ScenarioId, label: 'S1 · Reallocate' },
                   { id: 's1_no_intervention' as ScenarioId, label: 'S1 · Standby' },
                   { id: 'skip_full_onboard' as ScenarioId, label: 'S2.1 · Full Skip' },
+                  { id: 'truly_full_wait_next' as ScenarioId, label: 'S2.1 · Lobby Pass-By' },
                   { id: 'skip_empty_lobby' as ScenarioId, label: 'S2.2 · Empty Cam' },
                   { id: 'jev_adaptive_75' as ScenarioId, label: 'S3 · JEV 75%' },
                 ] as const
-              ).map((m, idx) => (
+              ).map((m) => (
                 <button
                   key={m.id}
                   onClick={() =>
@@ -200,9 +201,7 @@ export const FleetControlsDrawer: React.FC<FleetControlsDrawerProps> = ({
                       startFloor: 10,
                     })
                   }
-                  className={`swiss-btn bg-concrete/70 px-1.5 py-1 text-left hover:bg-signal ${
-                    idx === 4 ? 'col-span-2 text-center' : ''
-                  }`}
+                  className="swiss-btn bg-concrete/70 px-1.5 py-1 text-left hover:bg-signal"
                 >
                   {m.label}
                 </button>

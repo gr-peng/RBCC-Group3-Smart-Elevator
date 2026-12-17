@@ -168,17 +168,17 @@ export const SCENARIO_CATALOG: ScenarioDefinition[] = [
   },
   {
     id: 'truly_full_wait_next',
-    name: 'Truly Full / Compact Squeeze (Wait Next)',
-    shortName: 'S2.1 · Lobby Wait Next',
+    name: 'Scenario 2.1 — Full Lift Passes By (Lobby View)',
+    shortName: 'S2.1 · Full Lift Passes By',
     milestoneTag: 'S2.1',
     isMilestoneFlagship: true,
-    weight: 6,
-    defaultLiftType: 'compact',
-    tagline: 'Honest FULL — NEXT CAR signal on Lobby E-Ink before doors open awkwardly.',
-    liftFit: ['compact', 'standard'],
-    moment: 'Scenario 2.1 · Lobby Full',
-    hook: 'The first car is full. The lobby sign tells you to wait for the next.',
-    takeaway: 'An honest "full" sign saved an awkward squeeze at the door.',
+    weight: 8,
+    defaultLiftType: 'standard',
+    tagline: 'Wait in the lobby as packed Car 1 glides past your floor without stopping; roomy Car 2 arrives next.',
+    liftFit: ['standard', 'compact', 'large'],
+    moment: 'Scenario 2.1 · Pass-By',
+    hook: 'You wait in the lobby. A full car glides straight past your floor — Car 2 arrives next.',
+    takeaway: 'Full Car 1 bypassed cleanly without stopping; you boarded roomy Car 2 smoothly.',
   },
   {
     id: 'skip_full_onboard',
@@ -399,6 +399,7 @@ export function generateScenarioConfig(options: GenerateScenarioOptions = {}): S
   const lobbyCompanions: RiderEntity[] = [];
   const midRideStops: MidRideStopEvent[] = [];
   let startsFullWaitNext = false;
+  let animateShaftPassby = false;
   let startsInCabin = false;
   let playerSpawnCm: [number, number] | undefined;
   let defaultCameraMode: ScenarioConfig['default_camera_mode'];
@@ -933,7 +934,9 @@ export function generateScenarioConfig(options: GenerateScenarioOptions = {}): S
 
     case 'truly_full_wait_next': {
       startsFullWaitNext = true;
-      story = `08:55 AM Peak Overload — Floor ${startFloor} (${spec.name}). First arriving car has zero valid entry corridor; Lobby E-Ink signals FULL — NEXT CAR (8s) before doors open awkwardly.`;
+      animateShaftPassby = true;
+      defaultCameraMode = 'cutaway';
+      story = `08:55 AM Peak Overload — Floor ${startFloor} (${spec.name}). Packed Car 1 descends straight past your floor without stopping while Lobby E-Ink dispatches roomy Car 2.`;
       const cols = liftType === 'compact' ? 2 : liftType === 'huge' ? 4 : 3;
       const rows = liftType === 'compact' ? 3 : liftType === 'huge' ? 4 : 3;
       for (let r = 0; r < rows; r++) {
@@ -953,6 +956,16 @@ export function generateScenarioConfig(options: GenerateScenarioOptions = {}): S
           );
         }
       }
+      lobbyCompanions.push(
+        createNpcEntity({
+          archetype: 'commuter',
+          x_cm: doorCX - 54,
+          y_cm: -92,
+          spec,
+          in_cabin: false,
+          dest_floor: 1,
+        }),
+      );
       break;
     }
 
@@ -1147,6 +1160,7 @@ export function generateScenarioConfig(options: GenerateScenarioOptions = {}): S
     initial_cabin_riders: initialCabin,
     mid_ride_stops: midRideStops,
     starts_full_wait_next: startsFullWaitNext,
+    animate_shaft_passby: animateShaftPassby,
     starts_in_cabin: startsInCabin,
     player_spawn_cm: playerSpawnCm,
     default_camera_mode: defaultCameraMode,

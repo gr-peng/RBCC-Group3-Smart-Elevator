@@ -69,6 +69,10 @@ export const VrGamePage: React.FC = () => {
   const scenarioSubtitle = useGameStore((s) => s.scenario.vlm_tags?.[0]?.quiet_lobby_cue);
   const externalLobbyState = useGameStore((s) => s.externalLobbyState);
   const activeBypassEvent = useGameStore((s) => s.activeBypassEvent);
+  const playerInCabin = useGameStore((s) => s.playerInCabin);
+  const cabinShaftYOffsetM = useGameStore((s) => s.cabinShaftYOffsetM);
+  const transomCarFloor = useGameStore((s) => s.transomCarFloor);
+  const animateShaftPassby = useGameStore((s) => Boolean(s.scenario.animate_shaft_passby));
   const spaceScore = useGameStore((s) => s.spaceScore);
   const debrief = useGameStore((s) => s.debrief);
   const debriefAutoRestartSec = useGameStore((s) => s.debriefAutoRestartSec);
@@ -182,6 +186,7 @@ export const VrGamePage: React.FC = () => {
   if (activeBypassEvent) {
     const f = String(activeBypassEvent.floor).padStart(2, '0');
     if (activeBypassEvent.kind === 'skip_full') copStatusBanner = `SKIP F${f} · CAR FULL`;
+    else if (activeBypassEvent.kind === 'lobby_full_passby') copStatusBanner = `BYPASS F${f} · FULL`;
     else if (activeBypassEvent.kind === 'skip_empty_lobby') copStatusBanner = `CANCEL F${f} · EMPTY`;
     else if (activeBypassEvent.kind === 'jev_skip') copStatusBanner = `JEV SKIP · F${f}`;
     else copStatusBanner = `JEV STOP · F${f}`;
@@ -229,6 +234,10 @@ export const VrGamePage: React.FC = () => {
             copStatusBanner={copStatusBanner}
             standbyNoIntervention={standbyNoIntervention}
             standbyQuiet={standbyQuiet}
+            cabinShaftYOffsetM={cabinShaftYOffsetM}
+            transomCarFloor={transomCarFloor ?? currentFloor}
+            playerInCabin={playerInCabin}
+            einkPassByMode={animateShaftPassby}
             onSelectHallRequest={selectHallRequest}
             onPressHallCall={handlePressHallCall}
             onPressInteriorFloor={pressInteriorFloor}

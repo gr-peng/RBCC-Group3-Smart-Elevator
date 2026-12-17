@@ -744,9 +744,10 @@ export function getEInkStripTexture(
   countdownSec: number,
   subtitle?: string,
   standbyNoIntervention = false,
+  passByMode = false,
 ): THREE.CanvasTexture {
   const sec = Math.max(0, Math.ceil(countdownSec));
-  const key = `eink_v2_${status}_${sec}_${standbyNoIntervention ? '1' : '0'}_${subtitle ?? ''}`;
+  const key = `eink_v2_${status}_${sec}_${standbyNoIntervention ? '1' : '0'}_${passByMode ? 'p' : 'n'}_${subtitle ?? ''}`;
   if (textureCache.has(key)) return textureCache.get(key)!;
 
   const w = 1024;
@@ -784,7 +785,7 @@ export function getEInkStripTexture(
   ctx.fillStyle = isFull ? '#faf089' : '#0f0f11';
   ctx.font = '700 44px "Space Grotesk", Helvetica, Arial, sans-serif';
   let headline = standbyNoIntervention ? 'PATH CLEAR · STANDBY' : 'CLEAR ACCESS';
-  if (isFull) headline = 'FULL — WAIT NEXT CAR';
+  if (isFull) headline = passByMode ? 'FULL CAR PASSING — NEXT CAR' : 'FULL — WAIT NEXT CAR';
   else if (isExiting) headline = 'EXIT LANE OPENING';
   else if (isShifting) headline = 'MAKING ROOM INSIDE';
   ctx.fillText(headline, 70, 100);

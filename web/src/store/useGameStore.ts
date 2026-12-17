@@ -237,6 +237,9 @@ export interface GameStoreState {
   midRideSubPhase: 'approaching' | 'exiting' | 'boarding' | 'done';
   activeBypassEvent: BypassEventBanner | null;
   externalLobbyState: ExternalLobbyState;
+  cabinShaftYOffsetM: number;
+  transomCarFloor: number | null;
+  car2SpawnedInWaitNext: boolean;
 
   // Run telemetry accumulators
   doorwayClearanceSamples: number[];
@@ -661,10 +664,20 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     // Phase state machine
     if (state.phase === 'pre_arrival') {
       const nextCountdown = Math.max(0, state.preArrivalSec - clampedDt);
-      const targetVisFloor = state.currentFloor + (nextCountdown / 5.5) * 1.4;
+      const isPassBy = Boolean(state.scenario.animate_shaft_passby);
+      const preDuration = isPassBy ? 4.2 : 5.5;
+      const arriveFrac = clamp(1 - nextCountdown / preDuration, 0, 1);
+      const targetVisFloor = state.currentFloor + (1 - arriveFrac) * (isPassBy ? 2.0 : 1.4);
+      const nextShaftY = isPassBy ? Math.pow(1 - arriveFrac, 1.15) * 3.0 : 0;
+      const nextTransomFloor = isPassBy
+        ? Math.max(state.currentFloor, Math.round(targetVisFloor))
+        : state.transomCarFloor;
+
       set({
         preArrivalSec: nextCountdown,
         elevatorVisualFloor: targetVisFloor,
+        cabinShaftYOffsetM: nextShaftY,
+        transomCarFloor: nextTransomFloor,
         riders: steeredRiders,
         playerXcm: nextPX,
         playerYcm: nextPY,
@@ -680,13 +693,27 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       if (nextCountdown <= 0) {
         get().recomputeGuidance();
         const frame = get().guidanceFrame;
-        // Honest FULL -> Wait Next Car flow!
+        // Honest FULL -> Car 1 passes straight past your floor, then Car 2 arrives!
         if (state.scenario.starts_full_wait_next || (frame?.lobby_status === 'FULL' && state.guidanceEnabled)) {
           soundEngine.playSoftShiftCue();
+          const fPad = String(state.currentFloor).padStart(2, '0');
           set({
             phase: 'wait_next',
-            preArrivalSec: 5.5,
+            preArrivalSec: isPassBy ? 6.8 : 5.5,
+            car2SpawnedInWaitNext: false,
+            cabinShaftYOffsetM: 0,
+            transomCarFloor: state.currentFloor,
             skippedCars: state.skippedCars + 1,
+            skippedStops: state.skippedStops + 1,
+            timeSavedSec: state.timeSavedSec + 12,
+            activeBypassEvent: {
+              floor: state.currentFloor,
+              kind: 'lobby_full_passby',
+              headline: `F${fPad} BYPASSED · FULL CAR 1 PASSING`,
+              detail: 'Zero usable space — Car 1 glides past without stopping · Car 2 dispatched',
+              timeSavedSec: 12,
+              expiresAt: Date.now() + 5600,
+            },
           });
         } else {
           soundEngine.playArrivalChime();
@@ -694,6 +721,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           set((s) => ({
             phase: 'doors_open',
             preArrivalSec: 0,
+            cabinShaftYOffsetM: 0,
+            transomCarFloor: null,
             lockedSpot: frame?.incoming_spot ?? null,
             doorwayClearanceSamples: [
               ...s.doorwayClearanceSamples,
@@ -722,6 +751,91 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     if (state.phase === 'wait_next') {
       const nextCountdown = Math.max(0, state.preArrivalSec - clampedDt);
+      const isPassBy = Boolean(state.scenario.animate_shaft_passby);
+
+      if (isPassBy) {
+        if (nextCountdown > 3.5) {
+          // Segment A: Full Car 1 keeps gliding down past Floor 10 without opening doors!
+          const passFrac = clamp((6.8 - nextCountdown) / 3.3, 0, 1);
+          const nextShaftY = -passFrac * 3.5;
+          const passVisFloor = Math.max(1, state.currentFloor - passFrac * 2.4);
+          set({
+            preArrivalSec: nextCountdown,
+            elevatorVisualFloor: passVisFloor,
+            cabinShaftYOffsetM: nextShaftY,
+            transomCarFloor: Math.max(1, Math.round(passVisFloor)),
+            riders: steeredRiders,
+            playerXcm: nextPX,
+            playerYcm: nextPY,
+            snapTarget: nextSnap,
+            playerInCabin: nextInCabin,
+          });
+          return;
+        }
+
+        // Segment B transition: swap to roomy Car 2 descending from above
+        let activeRiders = steeredRiders;
+        let car2Spawned = state.car2SpawnedInWaitNext;
+        let nextScenario = state.scenario;
+        if (!car2Spawned) {
+          const waitingCompanions = steeredRiders.filter((r) => !r.in_cabin);
+          const car2Rider = createNpcEntity({
+            archetype: 'commuter',
+            x_cm: Math.round(spec.width_cm * 0.25),
+            y_cm: Math.round(spec.depth_cm * 0.75),
+            spec,
+            in_cabin: true,
+            dest_floor: 1,
+          });
+          activeRiders = [car2Rider, ...waitingCompanions];
+          car2Spawned = true;
+          nextScenario = { ...state.scenario, starts_full_wait_next: false };
+        }
+
+        const arrFrac = clamp((3.5 - nextCountdown) / 3.5, 0, 1);
+        const nextShaftY = Math.pow(1 - arrFrac, 1.4) * 3.1;
+        const arrVisFloor = state.currentFloor + (1 - arrFrac) * 2.0;
+        set({
+          scenario: nextScenario,
+          car2SpawnedInWaitNext: car2Spawned,
+          preArrivalSec: nextCountdown,
+          elevatorVisualFloor: arrVisFloor,
+          cabinShaftYOffsetM: nextShaftY,
+          transomCarFloor: Math.max(state.currentFloor, Math.round(arrVisFloor)),
+          riders: activeRiders,
+          playerXcm: nextPX,
+          playerYcm: nextPY,
+          snapTarget: nextSnap,
+          playerInCabin: nextInCabin,
+        });
+
+        if (nextCountdown <= 0) {
+          soundEngine.playArrivalChime();
+          soundEngine.playDoorSlide();
+          const boardedRiders = activeRiders.map((r, idx) =>
+            !r.in_cabin
+              ? {
+                  ...r,
+                  in_cabin: true,
+                  target_x_cm: clamp(doorCX + (idx % 2 === 0 ? -34 : 34), 24, spec.width_cm - 24),
+                  target_y_cm: clamp(Math.round(spec.depth_cm * 0.7), 45, spec.depth_cm - 24),
+                }
+              : r,
+          );
+          set({
+            riders: boardedRiders,
+            phase: 'doors_open',
+            preArrivalSec: 0,
+            cabinShaftYOffsetM: 0,
+            transomCarFloor: null,
+            lockedSpot: null,
+          });
+          get().recomputeGuidance();
+          set({ lockedSpot: get().guidanceFrame?.incoming_spot ?? null });
+        }
+        return;
+      }
+
       set({
         preArrivalSec: nextCountdown,
         elevatorVisualFloor: state.currentFloor + (nextCountdown / 5.5) * 2.2,
@@ -750,6 +864,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           riders: freshCarRiders,
           phase: 'doors_open',
           preArrivalSec: 0,
+          cabinShaftYOffsetM: 0,
+          transomCarFloor: null,
           lockedSpot: null,
         });
         get().recomputeGuidance();
@@ -1417,6 +1533,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     midRideSubPhase: 'done',
     activeBypassEvent: null,
     externalLobbyState: 'idle',
+    cabinShaftYOffsetM: 0,
+    transomCarFloor: null,
+    car2SpawnedInWaitNext: false,
 
     doorwayClearanceSamples: [],
     spacingSamples: [],
@@ -1631,6 +1750,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         midRideSubPhase: 'done',
         activeBypassEvent: null,
         externalLobbyState: 'idle',
+        cabinShaftYOffsetM: scenario.animate_shaft_passby ? 3.0 : 0,
+        transomCarFloor: scenario.animate_shaft_passby ? scenario.start_floor + 2 : null,
+        car2SpawnedInWaitNext: false,
         doorwayClearanceSamples: [],
         spacingSamples: [],
         maxShiftObserved: 0,
@@ -1704,7 +1826,11 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         timestamp_ms: Date.now(),
       });
 
-      const countdown = state.playerPersona === 'elderly' ? 7.5 : 5.5;
+      const countdown = state.scenario.animate_shaft_passby
+        ? 4.2
+        : state.playerPersona === 'elderly'
+          ? 7.5
+          : 5.5;
       set({
         hallRequestSelected: req,
         phase: 'pre_arrival',
@@ -2177,6 +2303,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         activeBypassEvent: s.activeBypassEvent,
         skippedStops: s.skippedStops,
         timeSavedSec: s.timeSavedSec,
+        cabinShaftYOffsetM: Math.round(s.cabinShaftYOffsetM * 100) / 100,
+        transomCarFloor: s.transomCarFloor ?? s.currentFloor,
         preArrivalSec: Math.ceil(s.preArrivalSec),
         currentFloor: s.currentFloor,
         targetFloor: s.targetFloor,

@@ -162,4 +162,53 @@ describe('Team Milestone Scenarios (S1, S2.1, S2.2, S3)', () => {
     expect(sawS22Cancelled).toBe(true);
     expect(sawS3JevSkip).toBe(true);
   });
+
+  it('S2.1 Lobby Pass-By (truly_full_wait_next): packed Car 1 descends past floor without opening, then Car 2 arrives & opens', async () => {
+    await useGameStore.getState().startNewRun({
+      scenarioId: 'truly_full_wait_next',
+      liftType: 'standard',
+      startFloor: 10,
+      complianceRate: 0.75,
+    });
+
+    expect(useGameStore.getState().phase).toBe('lobby');
+    expect(useGameStore.getState().cabinShaftYOffsetM).toBeGreaterThan(2.5);
+    expect(useGameStore.getState().playerInCabin).toBe(false);
+
+    useGameStore.getState().callLift('comfort');
+    expect(useGameStore.getState().phase).toBe('pre_arrival');
+
+    let sawWaitNext = false;
+    let minShaftOffset = 0;
+    let car1TransomBelowLobby = false;
+    let doorsOpenedBeforeCar2 = false;
+    let reachedCar2DoorsOpen = false;
+
+    for (let i = 0; i < 320; i++) {
+      useGameStore.getState().tickSimulation(0.05);
+      const st = useGameStore.getState();
+      if (st.phase === 'wait_next') {
+        sawWaitNext = true;
+        if (st.doorOpenProgress > 0) doorsOpenedBeforeCar2 = true;
+        if (st.cabinShaftYOffsetM < minShaftOffset) minShaftOffset = st.cabinShaftYOffsetM;
+        if (st.transomCarFloor !== null && st.transomCarFloor < st.currentFloor) {
+          car1TransomBelowLobby = true;
+        }
+      }
+      if (sawWaitNext && st.phase === 'doors_open') {
+        reachedCar2DoorsOpen = true;
+        expect(st.cabinShaftYOffsetM).toBe(0);
+        expect(st.transomCarFloor).toBeNull();
+        break;
+      }
+    }
+
+    expect(sawWaitNext).toBe(true);
+    expect(doorsOpenedBeforeCar2).toBe(false);
+    expect(minShaftOffset).toBeLessThan(-2.5);
+    expect(car1TransomBelowLobby).toBe(true);
+    expect(reachedCar2DoorsOpen).toBe(true);
+    expect(useGameStore.getState().skippedCars).toBeGreaterThanOrEqual(1);
+    expect(useGameStore.getState().activeBypassEvent?.kind).toBe('lobby_full_passby');
+  });
 });

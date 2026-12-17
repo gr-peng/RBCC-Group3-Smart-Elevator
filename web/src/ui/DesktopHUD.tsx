@@ -121,14 +121,14 @@ const BottomActionPill: React.FC = () => {
         <span className="h-2.5 w-2.5 shrink-0 bg-signal" aria-hidden />
         <div className="flex items-baseline gap-2.5">
           <span className="text-[14px] font-bold">
-            {isFull ? 'This car is full — next car arriving' : 'Lift arriving'}
+            {isFull ? 'Car 1 full & passing — Car 2 arriving' : 'Lift arriving'}
           </span>
           <span className="font-mono text-[13px] font-bold text-signal tabular-nums">
             {Math.max(1, preArrivalSec)}s
           </span>
           <span className="hidden text-[12px] text-concrete/70 sm:inline">
             {isFull
-              ? 'Waiting for room'
+              ? 'Zero stop wasted — roomy car next'
               : guidanceEnabled
                 ? 'Riders inside making room'
                 : 'Guidance off'}
@@ -476,7 +476,9 @@ export const DesktopHUD: React.FC = () => {
                     ? 'JEV · ADAPTIVE SKIP'
                     : activeBypassEvent.kind === 'skip_empty_lobby'
                       ? 'EXT CAM · CANCELLED'
-                      : 'FULL CAR · BYPASS'}
+                      : activeBypassEvent.kind === 'lobby_full_passby'
+                        ? 'FULL CAR · PASSED BY'
+                        : 'FULL CAR · BYPASS'}
               </span>
               <span className="text-signal">{activeBypassEvent.headline}</span>
               {activeBypassEvent.timeSavedSec > 0 && (

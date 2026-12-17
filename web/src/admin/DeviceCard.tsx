@@ -195,7 +195,9 @@ export const DeviceCard: React.FC<DeviceCardProps> = ({
                   ? 'JEV SKIP'
                   : telemetry.activeBypassEvent.kind === 'skip_empty_lobby'
                     ? 'EXT CANCEL'
-                    : 'FULL SKIP'}
+                    : telemetry.activeBypassEvent.kind === 'lobby_full_passby'
+                      ? 'PASS-BY'
+                      : 'FULL SKIP'}
             </span>
             <span className="truncate font-bold text-signal">
               {telemetry.activeBypassEvent.headline}

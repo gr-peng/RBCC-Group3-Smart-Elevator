@@ -16,9 +16,11 @@ import {
 interface LobbyArchitectureProps {
   spec: LiftClassSpec;
   currentFloor: number;
+  transomCarFloor?: number;
   isMoving: boolean;
   cameraMode: CameraMode;
   externalLobbyState?: ExternalLobbyState;
+  shaftActive?: boolean;
 }
 
 interface LeafSpec {
@@ -95,9 +97,11 @@ const FicusCanopyInstances: React.FC = React.memo(() => {
 export const LobbyArchitecture: React.FC<LobbyArchitectureProps> = React.memo(({
   spec,
   currentFloor,
+  transomCarFloor,
   isMoving,
   cameraMode,
   externalLobbyState = 'idle',
+  shaftActive = false,
 }) => {
   const W = spec.width_cm / 100;
   const D = spec.depth_cm / 100;
@@ -124,9 +128,10 @@ export const LobbyArchitecture: React.FC<LobbyArchitectureProps> = React.memo(({
     () => getFloorSupergraphicTexture(currentFloor, spec.shortLabel),
     [currentFloor, spec.shortLabel],
   );
+  const displayTransomFloor = transomCarFloor ?? currentFloor;
   const ledTex = useMemo(
-    () => getLedTransomTexture(currentFloor, isMoving ? 'down' : 'idle'),
-    [currentFloor, isMoving],
+    () => getLedTransomTexture(displayTransomFloor, isMoving ? 'down' : 'idle'),
+    [displayTransomFloor, isMoving],
   );
 
   const mats = useMemo(() => {
@@ -364,6 +369,43 @@ export const LobbyArchitecture: React.FC<LobbyArchitectureProps> = React.memo(({
               />
             </mesh>
           </group>
+
+          {/* Hoistway Guide Rails & Translucent Outer Landing Doors when Car Moves Vertically in Shaft */}
+          {shaftActive && (
+            <>
+              <mesh position={[doorCenterX, doorH / 2, halfD + 0.095]}>
+                <planeGeometry args={[doorW, doorH]} />
+                <meshStandardMaterial
+                  color="#94a3b8"
+                  transparent
+                  opacity={isCutaway ? 0.16 : 0.28}
+                  roughness={0.18}
+                  metalness={0.28}
+                  depthWrite={false}
+                />
+              </mesh>
+              <mesh position={[doorCenterX, doorH / 2, halfD + 0.097]}>
+                <boxGeometry args={[0.016, doorH, 0.01]} />
+                <meshStandardMaterial color="#18191e" metalness={0.7} roughness={0.35} />
+              </mesh>
+              {isCutaway && (
+                <>
+                  <mesh position={[-W / 2 - 0.03, 0.9, -halfD + 0.08]} material={mats.darkSteel}>
+                    <boxGeometry args={[0.03, 9.2, 0.03]} />
+                  </mesh>
+                  <mesh position={[W / 2 + 0.03, 0.9, -halfD + 0.08]} material={mats.darkSteel}>
+                    <boxGeometry args={[0.03, 9.2, 0.03]} />
+                  </mesh>
+                  <mesh position={[-W / 2 - 0.03, 0.9, halfD - 0.06]} material={mats.darkSteel}>
+                    <boxGeometry args={[0.03, 9.2, 0.03]} />
+                  </mesh>
+                  <mesh position={[W / 2 + 0.03, 0.9, halfD - 0.06]} material={mats.darkSteel}>
+                    <boxGeometry args={[0.03, 9.2, 0.03]} />
+                  </mesh>
+                </>
+              )}
+            </>
+          )}
 
           {/* Bold Swiss Floor Supergraphic Plaque */}
           <group position={[supergraphicX, 1.48, halfD + 0.124]}>

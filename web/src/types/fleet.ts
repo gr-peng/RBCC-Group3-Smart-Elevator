@@ -58,6 +58,8 @@ export interface DeviceTelemetry {
   activeBypassEvent?: BypassEventBanner | null;
   skippedStops?: number;
   timeSavedSec?: number;
+  cabinShaftYOffsetM?: number;
+  transomCarFloor?: number;
   preArrivalSec: number;
   currentFloor: number;
   targetFloor: number;
