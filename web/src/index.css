@@ -1,0 +1,319 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #f2f1ec;
+    color: #000000;
+    font-family: 'Space Grotesk', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Legacy Swiss panels (still used by /admin)
+ * ------------------------------------------------------------------------- */
+.swiss-panel {
+  background-color: #f2f1ec;
+  border: 1.5px solid #000000;
+  box-shadow: 3px 3px 0px #000000;
+}
+
+.swiss-panel-dark {
+  background-color: #161616;
+  color: #f2f1ec;
+  border: 1.5px solid #000000;
+  box-shadow: 3px 3px 0px #000000;
+}
+
+.swiss-btn {
+  border: 1.5px solid #000000;
+  transition: transform 90ms ease-out, background-color 120ms ease-out, box-shadow 90ms ease-out;
+}
+
+.swiss-btn:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 2px 2px 0px #000000;
+}
+
+.swiss-btn:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 0px 0px 0px #000000;
+}
+
+/* ---------------------------------------------------------------------------
+ * Player HUD — calmer Swiss surfaces. Elevation is declared once: a 1px ink
+ * border. Only the single primary action carries the hard offset shadow.
+ * ------------------------------------------------------------------------- */
+:root {
+  --sm-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --sm-concrete: #f2f1ec;
+  --sm-slate: #161616;
+  --sm-signal: #faf089;
+}
+
+.sm-surface {
+  background-color: rgba(242, 241, 236, 0.94);
+  border: 1px solid #000000;
+}
+
+.sm-surface-dark {
+  background-color: rgba(22, 22, 22, 0.92);
+  color: #f2f1ec;
+  border: 1px solid #000000;
+}
+
+.sm-btn {
+  transition:
+    background-color 160ms var(--sm-ease-out),
+    color 160ms var(--sm-ease-out),
+    box-shadow 160ms var(--sm-ease-out),
+    transform 160ms var(--sm-ease-out);
+}
+
+.sm-btn:focus-visible,
+.sm-focus:focus-visible {
+  outline: 2px solid #000000;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--sm-signal);
+}
+
+.sm-btn:disabled {
+  cursor: default;
+}
+
+/* The ONE glowing action — it echoes the yellow floor rings */
+.sm-action {
+  background-color: var(--sm-signal);
+  color: #000000;
+  border: 1px solid #000000;
+  box-shadow: 3px 3px 0 #000000;
+}
+
+.sm-action:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 #000000;
+}
+
+.sm-action:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 #000000;
+}
+
+/* Keyboard hint chip */
+.sm-key {
+  display: inline-flex;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0.4rem;
+  border: 1px solid #000000;
+  border-bottom-width: 3px;
+  background: #ffffff;
+  color: #000000;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Thin range input in the operator sheet */
+.sm-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 2px;
+  background: #000000;
+}
+.sm-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  background: var(--sm-signal);
+  border: 1px solid #000000;
+  cursor: pointer;
+}
+.sm-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  background: var(--sm-signal);
+  border: 1px solid #000000;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+/* ---------------------------------------------------------------------------
+ * Motion — one authored moment per beat, exponential ease-out.
+ * ------------------------------------------------------------------------- */
+@keyframes sm-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sm-sheet {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+    clip-path: inset(0 0 12% 0);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+/* Run title card: signal bar wipes in, then the card holds and lifts away */
+@keyframes sm-title {
+  0% {
+    opacity: 0;
+    clip-path: inset(0 100% 0 0);
+  }
+  14% {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+  }
+  84% {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-14px);
+    filter: blur(4px);
+  }
+}
+
+@keyframes sm-bar {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* YOUR SPOT confirmation: a ring that blooms outward like the floor cue */
+@keyframes sm-ring {
+  from {
+    opacity: 0.9;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+}
+
+@keyframes sm-confirm {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  18% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+/* Gentle breathing outline while auto-assist is about to help */
+@keyframes sm-breathe {
+  0%,
+  100% {
+    box-shadow: 3px 3px 0 #000000, 0 0 0 0 rgba(250, 240, 137, 0);
+  }
+  50% {
+    box-shadow: 3px 3px 0 #000000, 0 0 0 6px rgba(250, 240, 137, 0.55);
+  }
+}
+
+.sm-anim-enter {
+  animation: sm-enter 360ms var(--sm-ease-out) both;
+}
+.sm-anim-sheet {
+  animation: sm-sheet 260ms var(--sm-ease-out) both;
+}
+.sm-anim-title {
+  animation: sm-title 3600ms var(--sm-ease-out) both;
+}
+.sm-anim-bar {
+  transform-origin: left center;
+  animation: sm-bar 700ms var(--sm-ease-out) 120ms both;
+}
+.sm-anim-ring {
+  animation: sm-ring 1100ms var(--sm-ease-out) both;
+}
+.sm-anim-confirm {
+  animation: sm-confirm 1700ms var(--sm-ease-out) both;
+}
+.sm-anim-breathe {
+  animation: sm-breathe 1600ms ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sm-anim-enter,
+  .sm-anim-sheet,
+  .sm-anim-bar,
+  .sm-anim-ring,
+  .sm-anim-breathe {
+    animation: none !important;
+  }
+  /* Keep the hold-then-hide timing, drop the movement */
+  .sm-anim-title,
+  .sm-anim-confirm {
+    animation-name: sm-fade-hold !important;
+  }
+  .sm-btn,
+  .sm-action {
+    transition: none !important;
+  }
+  .sm-action:hover:not(:disabled),
+  .sm-action:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+@keyframes sm-fade-hold {
+  0%,
+  88% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Custom thin scrollbars for drawers & admin panels */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.25);
+}

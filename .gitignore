@@ -1,0 +1,11 @@
+# Dependencies & builds
+node_modules/
+web/node_modules/
+web/dist/
+
+# Local self-signed TLS certificates for Smartphone VR HTTPS (never commit private keys)
+web/certs/
+
+# OS & editor files
+.DS_Store
+*.log

@@ -129,10 +129,12 @@ Your second requirement is huge for Demo Day engagement: **a web app anyone can 
 
 **Solution — Unified Dual-Engine Mobile VR (`/vr`):**
 1. **Engine A — Native WebXR (`@react-three/xr`):** Automatically used on Android Chrome / Meta Quest / Pico browsers when `navigator.xr.isSessionSupported('immersive-vr')` returns `true`.
-2. **Engine B — Universal Cardboard Stereoscopic Mode (`Three.js StereoEffect` + `DeviceOrientationEvent`):** Works on **iOS Safari AND Android Chrome** inside any ¥30–¥80 smartphone VR goggles (Shinecon, BoboVR, Google Cardboard)!
-   - Renders crisp left-eye / right-eye stereo viewports side-by-side with configurable IPD (`64 mm` default).
-   - Requests iOS 13+ gyroscope permission cleanly via a single bold yellow **`ENTER PHONE VR`** button tap (required by Apple WebKit security rules).
-   - Requests `Screen Wake Lock` + Fullscreen + Landscape orientation lock.
+2. **Engine B — Universal Cardboard Optical Stereo Mode (`CardboardStereoRig.tsx` — Barrel Lens Distortion + Recentered Gyroscope):** Works on **iOS Safari AND Android Chrome** inside any ¥30–¥80 smartphone VR goggles (Shinecon, BoboVR, Google Cardboard)!
+   - **Real Barrel Lens Distortion ("Fish Eyeballs"):** Renders supersampled (`1.15×`) Left/Right eye `WebGLRenderTarget`s with true inter-eye IPD (`64 mm` default) around the player's live 3D position, then applies a Cardboard v2 barrel-distortion shader (`k1 = 0.34`, `k2 = 0.55`, soft circular vignette, proper sRGB/tone-mapped output) with per-device persisted **`Lens −/+` (`-80%..+160%`, default `50%`)**, **`Size / FOV −/+` (`78°–122°`, default `104°`)**, and **`IPD` (`56–72 mm`)** calibration!
+   - **Auto-Recentering Gyroscope (`yawOffset` Quaternion):** Handles `screen.orientation.angle` & legacy iOS `window.orientation`, auto-recenters forward toward the elevator doors on the first gyro event, and provides a live **`RECENTER`** button (plus optional Handheld Magic-Window Gyro in Normal Mode!).
+   - **Critical iOS Safari Gesture Ordering:** Calls `requestFullscreen || webkitRequestFullscreen` + landscape lock **synchronously FIRST** inside the button tap before `DeviceOrientationEvent.requestPermission()` consumes the user gesture, plus requests `Screen Wake Lock` and sets `viewport-fit=cover` + `apple-mobile-web-app-capable`.
+   - **3D Camera-Parented Gaze Reticle:** Renders the `#FAF089` center dot & 1.2s dwell ring as a 3D mesh mounted to the camera *inside* the barrel-distortion pass so both eyes fuse cleanly with zero stereo mismatch.
+   - **Local Wi-Fi HTTPS + Phone Cert Helper (`npm run setup:https`):** Generates self-signed TLS certs (`web/certs/cert.pem`, gitignored) so Vite serves HTTPS (`https://<LAN-IP>:5173/vr`) + WSS (`/ws/relay`) AND exposes a plain-HTTP phone cert-onboarding page on `http://<LAN-IP>:5174` (with 1-tap `.crt` download & iPhone/Android trust steps) — working 100% offline on campus Wi-Fi without needing external tunnels!
 
 ### 3.2 Three-Layer VR Controller & Fallback Input System
 
