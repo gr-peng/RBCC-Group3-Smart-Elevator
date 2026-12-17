@@ -103,20 +103,24 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             Guide {guidanceEnabled ? 'ON' : 'OFF'}
           </button>
 
-          {(isSecure || gyroEnabled) && (
-            <button
-              type="button"
-              onClick={onToggleGyro}
-              aria-label="Toggle gyroscope"
-              title={gyroEnabled ? 'Turn off handheld gyro' : 'Turn on handheld gyro'}
-              className={`sm-btn flex h-9 items-center gap-1 border border-ink px-2 text-xs font-bold ${
-                gyroEnabled ? 'bg-signal text-ink' : 'bg-concrete/95 text-ink'
-              }`}
-            >
-              <Compass className="h-3.5 w-3.5" />
-              {gyroEnabled && <span className="hidden sm:inline">Gyro</span>}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={onToggleGyro}
+            aria-label="Toggle gyroscope"
+            title={
+              !isSecure
+                ? 'Gyroscope (requires HTTPS on phones — click to enable/check)'
+                : gyroEnabled
+                  ? 'Turn off handheld gyro'
+                  : 'Turn on handheld gyro'
+            }
+            className={`sm-btn flex h-9 items-center gap-1 border border-ink px-2 text-xs font-bold ${
+              gyroEnabled ? 'bg-signal text-ink' : 'bg-concrete/95 text-ink'
+            }`}
+          >
+            <Compass className="h-3.5 w-3.5" />
+            {gyroEnabled && <span className="hidden sm:inline">Gyro</span>}
+          </button>
 
           {gyroEnabled && (
             <button

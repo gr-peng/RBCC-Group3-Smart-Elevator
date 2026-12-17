@@ -184,7 +184,7 @@ export const CameraRig: React.FC<CameraRigProps> = ({
       CAM_POS_TMP.set(px, eyeH, pz);
       camera.position.lerp(CAM_POS_TMP, Math.min(1, dt * 16));
 
-      if (!gyroEnabled) {
+      if (!gyroEnabled && !sNow.gyroActive) {
         EULER_TMP.set(sNow.playerPitchRad, sNow.playerYawRad, 0, 'YXZ');
         camera.quaternion.setFromEuler(EULER_TMP);
       }

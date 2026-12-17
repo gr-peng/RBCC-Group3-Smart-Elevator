@@ -1,12 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { createXRStore, XR } from '@react-three/xr';
-import { Crosshair, LogOut, Sliders } from 'lucide-react';
+import { Compass, Crosshair, LogOut, Sliders } from 'lucide-react';
 import { useGameStore } from '../store/useGameStore';
 import { getScenarioDefinition } from '../engine/scenarioGenerator';
 import { ElevatorWorld } from '../scene/ElevatorWorld';
 import { CameraRig } from '../scene/CameraRig';
-import { CardboardStereoRig, type VrOpticsConfig } from '../vr/CardboardStereoRig';
+import {
+  CardboardStereoRig,
+  requestGyroPermission,
+  type VrOpticsConfig,
+} from '../vr/CardboardStereoRig';
 import { GazeReticle, type GazeState } from '../vr/GazeReticle';
 import { goFullscreenSync, MobileEntryOverlay, type VrLaunchMode } from '../ui/MobileEntryOverlay';
 import { TouchControls } from '../ui/TouchControls';
@@ -120,11 +124,21 @@ export const VrGamePage: React.FC = () => {
 
   const handleLaunch = (mode: VrLaunchMode, gyroGranted: boolean) => {
     setCameraMode('first_person');
-    // Enable gyro automatically in Stereo VR; optional toggle in Handheld Touch mode
-    setGyroEnabled(mode === 'stereo' ? gyroGranted : false);
+    // Enable gyro automatically in BOTH Stereo VR & Handheld Magic Window when permitted
+    setGyroEnabled(gyroGranted);
     setLaunchedMode(mode);
     setShowStereoHud(false);
     setRecenterNonce((n) => n + 1);
+    if (!gyroGranted) {
+      useGameStore
+        .getState()
+        .showToast(
+          window.isSecureContext
+            ? 'Gyroscope blocked — tap ENABLE GYRO or drag to look'
+            : 'Phone gyroscope requires HTTPS (https://<LAN-IP>:5173/vr)',
+          5000,
+        );
+    }
     if (mode === 'webxr') {
       xrStore.enterVR().catch(() => {
         setLaunchedMode('stereo');
@@ -139,19 +153,19 @@ export const VrGamePage: React.FC = () => {
       handleLaunch('stereo', true);
       return;
     }
-    const DOE =
-      typeof DeviceOrientationEvent !== 'undefined'
-        ? (DeviceOrientationEvent as unknown as {
-            requestPermission?: () => Promise<'granted' | 'denied'>;
-          })
-        : null;
-    if (DOE?.requestPermission) {
-      DOE.requestPermission()
-        .then((res) => handleLaunch('stereo', res === 'granted'))
-        .catch(() => handleLaunch('stereo', false));
-    } else {
-      handleLaunch('stereo', window.isSecureContext);
-    }
+    requestGyroPermission().then((res) => handleLaunch('stereo', res.granted));
+  };
+
+  const handleEnableGyroClick = () => {
+    requestGyroPermission().then((res) => {
+      if (res.granted) {
+        setGyroEnabled(true);
+        setRecenterNonce((n) => n + 1);
+        useGameStore.getState().showToast('Gyroscope enabled — move phone to look around', 3000);
+      } else if (res.reason) {
+        useGameStore.getState().showToast(res.reason, 5000);
+      }
+    });
   };
 
   const scenarioDef = getScenarioDefinition(scenarioId);
@@ -269,8 +283,19 @@ export const VrGamePage: React.FC = () => {
             </div>
           )}
 
-          {/* Tiny Corner Sliders Toggle (Optics bar & actions collapsed by default!) */}
+          {/* Tiny Corner Sliders Toggle + Optional One-Tap ENABLE GYRO Pill */}
           <div className="fixed right-2 top-2 z-40 flex flex-wrap items-center justify-end gap-1">
+            {!receivingGyro && (
+              <button
+                type="button"
+                onClick={handleEnableGyroClick}
+                className="sm-btn flex items-center gap-1 border border-ink bg-signal px-2 py-1 font-mono text-[10px] font-bold text-ink"
+                title="Request gyroscope permission / listen for head motion"
+              >
+                <Compass className="h-3 w-3" />
+                {gyroEnabled ? 'GYRO WAITING' : 'ENABLE GYRO'}
+              </button>
+            )}
             {showStereoHud && (
               <>
                 <button
@@ -286,7 +311,6 @@ export const VrGamePage: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setLaunchedMode('touch');
-                    setGyroEnabled(false);
                     setShowStereoHud(false);
                     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
                   }}
@@ -400,25 +424,14 @@ export const VrGamePage: React.FC = () => {
             gyroEnabled={gyroEnabled}
             onToggleGyro={() => {
               if (!gyroEnabled) {
-                const DOE =
-                  typeof DeviceOrientationEvent !== 'undefined'
-                    ? (DeviceOrientationEvent as unknown as {
-                        requestPermission?: () => Promise<'granted' | 'denied'>;
-                      })
-                    : null;
-                if (DOE?.requestPermission) {
-                  DOE.requestPermission()
-                    .then((r) => {
-                      if (r === 'granted') {
-                        setGyroEnabled(true);
-                        setRecenterNonce((n) => n + 1);
-                      }
-                    })
-                    .catch(() => {});
-                } else {
-                  setGyroEnabled(true);
-                  setRecenterNonce((n) => n + 1);
-                }
+                requestGyroPermission().then((res) => {
+                  if (res.granted) {
+                    setGyroEnabled(true);
+                    setRecenterNonce((n) => n + 1);
+                  } else if (res.reason) {
+                    useGameStore.getState().showToast(res.reason, 5000);
+                  }
+                });
               } else {
                 setGyroEnabled(false);
               }

@@ -82,7 +82,43 @@ function getScreenAngleDeg(): number {
  * Registering `useFrame(..., 1)` on mount tells R3F to skip its redundant default
  * full-screen render pass, saving 1 full 3D pass per frame.
  */
+/**
+ * Requests iOS Safari Motion & Orientation permission (no-op returning granted: true
+ * on Android Chrome / desktop browsers that don't require an explicit prompt).
+ */
+export async function requestGyroPermission(): Promise<{ granted: boolean; reason?: string }> {
+  if (typeof window === 'undefined') return { granted: false, reason: 'SSR' };
+  const DOE =
+    typeof DeviceOrientationEvent !== 'undefined'
+      ? (DeviceOrientationEvent as unknown as {
+          requestPermission?: () => Promise<'granted' | 'denied'>;
+        })
+      : null;
+  if (DOE && typeof DOE.requestPermission === 'function') {
+    try {
+      const res = await DOE.requestPermission();
+      if (res === 'granted') return { granted: true };
+      return {
+        granted: false,
+        reason: 'Motion permission denied in Safari. Allow Motion & Orientation Access or open via HTTPS.',
+      };
+    } catch {
+      return {
+        granted: false,
+        reason: window.isSecureContext
+          ? 'Could not enable iOS gyroscope permission.'
+          : 'iPhone Safari requires trusted HTTPS (https://...:5173/vr) for gyroscope access.',
+      };
+    }
+  }
+  return { granted: true };
+}
+
 interface StereoRenderPassProps {
+  gyroActive: boolean;
+  gotGyroRef: React.MutableRefObject<boolean>;
+  yawOffsetRef: React.MutableRefObject<THREE.Quaternion>;
+  deviceQuatRef: React.MutableRefObject<THREE.Quaternion>;
   optics: VrOpticsConfig;
   distPipeline: {
     distScene: THREE.Scene;
@@ -96,6 +132,10 @@ interface StereoRenderPassProps {
 }
 
 const StereoRenderPass: React.FC<StereoRenderPassProps> = ({
+  gyroActive,
+  gotGyroRef,
+  yawOffsetRef,
+  deviceQuatRef,
   optics,
   distPipeline,
   targetsRef,
@@ -103,6 +143,10 @@ const StereoRenderPass: React.FC<StereoRenderPassProps> = ({
   const { gl, scene, camera, size } = useThree();
 
   useFrame(() => {
+    // Re-apply latest gyro orientation immediately before rendering Left/Right eyes
+    if (gyroActive && gotGyroRef.current) {
+      camera.quaternion.multiplyQuaternions(yawOffsetRef.current, deviceQuatRef.current);
+    }
     if (!targetsRef.current) return;
 
     const { rtL, rtR } = targetsRef.current;
@@ -196,20 +240,35 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
     }
   }, [recenterNonce]);
 
-  // Listen to DeviceOrientationEvent when gyroActive is enabled
+  // Listen to DeviceOrientationEvent (+ Android `deviceorientationabsolute` fallback)
   useEffect(() => {
     if (!gyroActive) {
       gotGyroRef.current = false;
       firstGyroRef.current = true;
+      useGameStore.getState().setGyroActive(false);
       onGyroStateChange?.(false);
       return;
     }
 
-    const onDeviceOrientation = (e: DeviceOrientationEvent) => {
-      if (e.alpha === null || e.alpha === undefined) return;
-      const alpha = THREE.MathUtils.degToRad(e.alpha);
-      const beta = THREE.MathUtils.degToRad(e.beta || 0);
-      const gamma = THREE.MathUtils.degToRad(e.gamma || 0);
+    let gotStandardEvent = false;
+    let orientTimer: number | null = null;
+
+    const handleOrientation = (e: DeviceOrientationEvent, isAbsolute: boolean) => {
+      const hasAlpha = typeof e.alpha === 'number' && Number.isFinite(e.alpha);
+      const hasBeta = typeof e.beta === 'number' && Number.isFinite(e.beta);
+      const hasGamma = typeof e.gamma === 'number' && Number.isFinite(e.gamma);
+      if (!hasAlpha && !hasBeta && !hasGamma) return;
+
+      if (!isAbsolute) {
+        gotStandardEvent = true;
+      } else if (gotStandardEvent) {
+        // Avoid mixing duplicate `deviceorientation` + `deviceorientationabsolute` streams
+        return;
+      }
+
+      const alpha = THREE.MathUtils.degToRad(hasAlpha ? e.alpha! : 0);
+      const beta = THREE.MathUtils.degToRad(hasBeta ? e.beta! : 0);
+      const gamma = THREE.MathUtils.degToRad(hasGamma ? e.gamma! : 0);
       const orient = THREE.MathUtils.degToRad(getScreenAngleDeg());
 
       EULER.set(beta, alpha, -gamma, 'YXZ');
@@ -219,6 +278,7 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
 
       if (!gotGyroRef.current) {
         gotGyroRef.current = true;
+        useGameStore.getState().setGyroActive(true);
         onGyroStateChange?.(true);
       }
       if (firstGyroRef.current) {
@@ -227,9 +287,26 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
       }
     };
 
-    window.addEventListener('deviceorientation', onDeviceOrientation, true);
+    const onStd = (e: Event) => handleOrientation(e as DeviceOrientationEvent, false);
+    const onAbs = (e: Event) => handleOrientation(e as DeviceOrientationEvent, true);
+    const onScreenRotate = () => {
+      if (orientTimer !== null) window.clearTimeout(orientTimer);
+      orientTimer = window.setTimeout(() => {
+        recenterNow();
+      }, 250);
+    };
+
+    window.addEventListener('deviceorientation', onStd, true);
+    window.addEventListener('deviceorientationabsolute', onAbs, true);
+    window.addEventListener('orientationchange', onScreenRotate);
+    window.screen?.orientation?.addEventListener?.('change', onScreenRotate);
+
     return () => {
-      window.removeEventListener('deviceorientation', onDeviceOrientation, true);
+      window.removeEventListener('deviceorientation', onStd, true);
+      window.removeEventListener('deviceorientationabsolute', onAbs, true);
+      window.removeEventListener('orientationchange', onScreenRotate);
+      window.screen?.orientation?.removeEventListener?.('change', onScreenRotate);
+      if (orientTimer !== null) window.clearTimeout(orientTimer);
     };
   }, [gyroActive, onGyroStateChange]);
 
@@ -339,5 +416,15 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
   });
 
   if (!stereoActive) return null;
-  return <StereoRenderPass optics={optics} distPipeline={distPipeline} targetsRef={targetsRef} />;
+  return (
+    <StereoRenderPass
+      gyroActive={gyroActive}
+      gotGyroRef={gotGyroRef}
+      yawOffsetRef={yawOffsetRef}
+      deviceQuatRef={deviceQuatRef}
+      optics={optics}
+      distPipeline={distPipeline}
+      targetsRef={targetsRef}
+    />
+  );
 };

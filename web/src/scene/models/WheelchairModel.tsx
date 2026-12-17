@@ -12,10 +12,10 @@ import {
   SculptedShoe,
   TROUSER_PALETTE,
   dampVal,
-  getSharedSculptGeos,
   matContactShadow,
   matStd,
 } from './AvatarModels';
+import { getHumanGeos } from './humanGeometry';
 import { ModelSlot } from './ModelSlot';
 
 export interface WheelchairModelProps {
@@ -38,7 +38,7 @@ export const WheelchairModel: React.FC<WheelchairModelProps> = ({
   speedRef,
 }) => {
   const vIdx = Math.abs(colorVariant) % GARMENT_PALETTE.length;
-  const geos = useMemo(() => getSharedSculptGeos(), []);
+  const geos = useMemo(() => getHumanGeos(), []);
 
   const leftRearWheelRef = useRef<THREE.Group>(null);
   const rightRearWheelRef = useRef<THREE.Group>(null);
@@ -222,20 +222,17 @@ export const WheelchairModel: React.FC<WheelchairModelProps> = ({
 
   const renderSeatedArm = (
     sideX: number,
+    isLeft: boolean,
     shoulderRef: React.RefObject<THREE.Group>,
     elbowRef: React.RefObject<THREE.Group>,
   ) => (
     <group ref={shoulderRef} position={[sideX, 0.355, 0]}>
-      <mesh geometry={Geo.sph(0.053, 10, 8)} material={coatMat} />
-      <mesh position={[0, -0.135, 0]} geometry={Geo.cyl(0.047, 0.04, 0.27, 10)} material={coatMat} />
-      <group ref={elbowRef} position={[0, -0.27, 0]}>
-        <mesh geometry={Geo.sph(0.038, 8, 8)} material={coatMat} />
-        <mesh position={[0, -0.108, 0]} geometry={Geo.cyl(0.039, 0.032, 0.215, 10)} material={coatMat} />
-        <mesh position={[0, -0.21, 0]} geometry={Geo.cyl(0.034, 0.034, 0.02, 10)} material={coatMat} />
+      <mesh geometry={geos.upperArm} material={coatMat} />
+      <group ref={elbowRef} position={[0, -0.275, 0]}>
+        <mesh geometry={geos.forearm} material={coatMat} />
         <mesh
-          position={[0, -0.24, 0.006]}
-          scale={[0.8, 1.12, 0.94]}
-          geometry={Geo.sph(0.034, 8, 6)}
+          position={[0, -0.220, 0.002]}
+          geometry={isLeft ? geos.handLeft : geos.handRight}
           material={skinMat}
         />
       </group>
@@ -318,35 +315,20 @@ export const WheelchairModel: React.FC<WheelchairModelProps> = ({
       {/* ================= SCULPTED ARTICULATED SEATED HUMAN RIDER ================= */}
       {/* Seated Pelvis at y = 0.54, z = -0.06 (eye height ≈ 1.16 m!) */}
       <group position={[0, 0.54, -0.06]}>
-        {/* Seated Pelvis Block */}
-        <mesh scale={[1.06, 0.9, 0.78]} geometry={geos.pelvis} material={trouserMat} />
+        {/* Seated Pelvis */}
+        <mesh scale={[1.02, 0.92, 1.04]} geometry={geos.pelvis} material={trouserMat} />
 
-        {/* Left (+X) & Right (-X) Seated Legs with Bent Knees & Shoes Resting on Footplates */}
+        {/* Left (+X) & Right (-X) Seated Legs with Organic Thighs, Shins & Shoes Resting on Footplates */}
         {[0.092, -0.092].map((lx, idx) => (
           <group key={idx} position={[lx, 0.03, 0.02]}>
-            {/* Hip Cap */}
-            <mesh geometry={Geo.sph(0.063, 8, 8)} material={trouserMat} />
-            {/* Horizontal Seated Thigh extending cleanly to front seat edge (z_local = +0.37) */}
-            <mesh
-              position={[0, -0.008, 0.185]}
-              rotation={[Math.PI / 2 + 0.04, 0, 0]}
-              scale={[0.96, 1, 1.05]}
-              geometry={Geo.cyl(0.055, 0.067, 0.37, 10)}
-              material={trouserMat}
-            />
+            {/* Contoured Seated Thigh extending forward to knee at z_local = +0.37 */}
+            <group rotation={[-Math.PI / 2 + 0.04, 0, 0]}>
+              <mesh scale={[1, 0.86, 1]} geometry={geos.thigh} material={trouserMat} />
+            </group>
             {/* Bent Knee Joint at [0, -0.015, 0.37] */}
             <group position={[0, -0.015, 0.37]}>
-              <mesh geometry={Geo.sph(0.052, 8, 8)} material={trouserMat} />
-              {/* Lower Leg / Shin descending smoothly to folding footplate */}
               <group rotation={[-0.14, 0, 0]}>
-                <mesh
-                  position={[0, -0.185, 0]}
-                  scale={[0.95, 1, 1.04]}
-                  geometry={Geo.cyl(0.052, 0.041, 0.37, 10)}
-                  material={trouserMat}
-                />
-                <mesh position={[0, -0.358, 0]} geometry={Geo.cyl(0.044, 0.044, 0.024, 10)} material={trouserMat} />
-                {/* Sculpted Sneaker Resting Solidly on Footplate (world y_sole ≈ 0.115 m!) */}
+                <mesh scale={[1, 0.96, 1]} geometry={geos.shin} material={trouserMat} />
                 <group position={[0, -0.372, 0]} rotation={[0.14, 0, 0]}>
                   <SculptedShoe upperColor={shoeColor} soleColor="#eae6dd" scale={0.94} />
                 </group>
@@ -355,28 +337,27 @@ export const WheelchairModel: React.FC<WheelchairModelProps> = ({
           </group>
         ))}
 
-        {/* Articulated Seated Spine, Tailored Jacket, Arms & Sculpted Head */}
+        {/* Articulated Seated Spine, Mid-Poly Torso, Arms & Expressive Head */}
         <group ref={spineRef} position={[0, 0.04, -0.015]}>
-          {/* Sculpted Tapered Garment Torso */}
-          <mesh scale={[1.04, 0.96, 0.68]} geometry={geos.torso} material={coatMat} />
-          {/* Crisp Collar & Inner Shirt Detail */}
-          <mesh position={[0, 0.38, 0.032]} geometry={Geo.cyl(0.058, 0.072, 0.085, 12)} material={shirtMat} />
-          <mesh position={[-0.052, 0.31, 0.104]} rotation={[0.08, -0.18, 0.24]} geometry={Geo.box(0.044, 0.17, 0.02)} material={coatMat} />
-          <mesh position={[0.052, 0.31, 0.104]} rotation={[0.08, 0.18, -0.24]} geometry={Geo.box(0.044, 0.17, 0.02)} material={coatMat} />
+          <mesh scale={[0.98, 0.96, 1]} geometry={geos.torsoMale} material={coatMat} />
+          <mesh position={[0, 0.39, 0.022]} geometry={Geo.cyl(0.056, 0.070, 0.085, 14)} material={shirtMat} />
+          <mesh position={[-0.050, 0.31, 0.106]} rotation={[0.08, -0.18, 0.24]} geometry={Geo.box(0.044, 0.17, 0.02)} material={coatMat} />
+          <mesh position={[0.050, 0.31, 0.106]} rotation={[0.08, 0.18, -0.24]} geometry={Geo.box(0.044, 0.17, 0.02)} material={coatMat} />
 
-          {/* Articulated Wheel-Pushing Arms */}
-          {renderSeatedArm(0.186, leftShoulderRef, leftElbowRef)}
-          {renderSeatedArm(-0.186, rightShoulderRef, rightElbowRef)}
+          {/* Seamless Shoulder-Tucked Wheel-Pushing Arms */}
+          {renderSeatedArm(0.165, true, leftShoulderRef, leftElbowRef)}
+          {renderSeatedArm(-0.165, false, rightShoulderRef, rightElbowRef)}
 
-          {/* Smooth Neck & Sculpted Head (world eye level ≈ 1.16–1.18 m!) */}
-          <mesh position={[0, 0.445, 0.004]} geometry={Geo.cyl(0.042, 0.049, 0.088, 12)} material={skinMat} />
-          <group ref={headRef} position={[0, 0.49, 0.006]}>
-            <group position={[0, 0.125, 0]}>
+          {/* Continuous Neck Overlapping Head Base */}
+          <mesh scale={[0.98, 0.96, 1]} geometry={geos.neck} material={skinMat} />
+          <group ref={headRef} position={[0, 0.485, 0.006]}>
+            <group position={[0, 0.112, 0.008]}>
               <SculptedHead
                 skinColor={skinColor}
                 hairColor={hairColor}
                 hairStyle={hairStyle}
                 glasses={vIdx === 1 || vIdx === 3}
+                seedOffset={vIdx * 1.9 + 1.1}
               />
             </group>
           </group>
