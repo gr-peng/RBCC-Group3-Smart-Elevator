@@ -651,12 +651,22 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
     }
 
-    // Smoothly steer NPC riders toward their targets
-    const steeredRiders = stepNpcSteering(state.riders, state.liftType, clampedDt, {
-      inCabin: nextInCabin,
-      x_cm: nextPX,
-      y_cm: nextPY,
-    });
+    // Smoothly steer NPC riders toward their targets (holding threshold crossings until doors open)
+    const doorsOpenForNpc =
+      state.phase === 'mid_ride_shift' || state.phase === 'doors_open' || state.phase === 'boarding'
+        ? state.doorOpenProgress >= 0.45
+        : true;
+    const steeredRiders = stepNpcSteering(
+      state.riders,
+      state.liftType,
+      clampedDt,
+      {
+        inCabin: nextInCabin,
+        x_cm: nextPX,
+        y_cm: nextPY,
+      },
+      doorsOpenForNpc,
+    );
 
     const spec = getLiftSpec(state.liftType);
     const doorCX = Math.round((spec.door_x_min_cm + spec.door_x_max_cm) / 2);
@@ -1092,11 +1102,28 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         }
 
         soundEngine.playSoftShiftCue();
-        // Mark exiting riders
+        // Mark exiting riders and spawn waiting boarding riders visibly in the lobby
         const exitingSet = new Set(upcomingStop.exiting_rider_ids);
+        const hasPlannedExits = exitingSet.size > 0;
         const markedRiders = nextRiders.map((r) =>
           exitingSet.has(r.id) ? { ...r, exiting_now: true } : r,
         );
+        const existingIds = new Set(markedRiders.map((r) => r.id));
+        const waitingLobbyRiders: RiderEntity[] = upcomingStop.boarding_riders
+          .filter((br) => !existingIds.has(br.id))
+          .map((br, idx) => {
+            const wx = hasPlannedExits ? doorCX + 46 + idx * 24 : doorCX + idx * 26;
+            const wy = hasPlannedExits ? -88 - idx * 28 : -88 - idx * 32;
+            return {
+              ...br,
+              in_cabin: false,
+              x_cm: wx,
+              y_cm: wy,
+              target_x_cm: wx,
+              target_y_cm: wy,
+              yaw_rad: Math.PI,
+            };
+          });
 
         const jevStopBanner: BypassEventBanner | null =
           upcomingStop.kind === 'jev_adaptive' && upcomingStop.jev_decision
@@ -1117,7 +1144,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           midRideSubPhase: 'approaching',
           midShiftFollowed: false,
           preArrivalSec: upcomingStop.pre_arrival_sec,
-          riders: markedRiders,
+          riders: [...markedRiders, ...waitingLobbyRiders],
           activeBypassEvent: jevStopBanner,
           totalExits: state.totalExits + upcomingStop.exiting_rider_ids.length,
         });
@@ -1194,16 +1221,21 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           const hasExits = stopEv.exiting_rider_ids.length > 0;
           const frame = get().guidanceFrame;
 
-          // Send exiting riders straight out the doorway into the lobby
-          const updatedForExit = steeredRiders.map((r) =>
-            r.exiting_now ? { ...r, target_x_cm: doorCX, target_y_cm: -120 } : r,
-          );
+          // Stagger exiting riders straight out the doorway to the left side of the lobby
+          let exitIdx = 0;
+          const updatedForExit = steeredRiders.map((r) => {
+            if (!r.exiting_now) return r;
+            const ex = doorCX - 16 - exitIdx * 30;
+            const ey = -135 + exitIdx * 18;
+            exitIdx += 1;
+            return { ...r, target_x_cm: ex, target_y_cm: ey };
+          });
 
           set((s) => ({
             currentFloor: stopEv.floor,
             elevatorVisualFloor: stopEv.floor,
             midRideSubPhase: hasExits ? 'exiting' : 'boarding',
-            phaseTimerSec: hasExits ? 2.6 : 2.8,
+            phaseTimerSec: hasExits ? 3.2 : 3.6,
             riders: updatedForExit,
             exitsUnblocked:
               s.exitsUnblocked +
@@ -1217,35 +1249,48 @@ export const useGameStore = create<GameStoreState>((set, get) => {
             spacingSamples: [...s.spacingSamples, frame?.metrics.avg_spacing_cm ?? 56],
           }));
 
-          // If directly boarding (no exits), spawn incoming riders right away
+          // If directly boarding (no exits), promote waiting lobby riders into the doorway & cabin
           if (!hasExits && stopEv.boarding_riders.length > 0) {
             const spot = frame?.incoming_spot;
-            const spawned: RiderEntity[] = stopEv.boarding_riders.map((br, idx) => ({
-              ...br,
-              in_cabin: true,
-              x_cm: doorCX,
-              y_cm: -65 - idx * 35,
-              target_x_cm: spot ? spot.x_cm : doorCX,
-              target_y_cm: spot ? spot.y_cm : Math.round(spec.depth_cm * 0.45),
-            }));
-            set((s) => ({
-              riders: [...s.riders, ...spawned],
+            const boardingIds = new Set(stopEv.boarding_riders.map((b) => b.id));
+            const tx = spot ? spot.x_cm : doorCX;
+            const ty = spot ? spot.y_cm : Math.round(spec.depth_cm * 0.45);
+            const currentRiders = get().riders;
+            const presentIds = new Set(currentRiders.map((r) => r.id));
+            const promoted = currentRiders.map((r) =>
+              boardingIds.has(r.id)
+                ? { ...r, in_cabin: true, target_x_cm: tx, target_y_cm: ty }
+                : r,
+            );
+            const missing: RiderEntity[] = stopEv.boarding_riders
+              .filter((br) => !presentIds.has(br.id))
+              .map((br, idx) => ({
+                ...br,
+                in_cabin: true,
+                x_cm: doorCX + idx * 26,
+                y_cm: -86 - idx * 32,
+                target_x_cm: tx,
+                target_y_cm: ty,
+              }));
+            const allBoarding = [...promoted.filter((r) => boardingIds.has(r.id)), ...missing];
+            set({
+              riders: [...promoted, ...missing],
               wheelchairBoarded:
-                s.wheelchairBoarded ||
-                spawned.some(
+                get().wheelchairBoarded ||
+                allBoarding.some(
                   (b) =>
                     b.archetype === 'wheelchair' ||
                     b.archetype === 'elderly_cane' ||
                     b.archetype === 'elderly_walker',
                 ),
-            }));
+            });
           }
         }
         return;
       }
 
       if (state.midRideSubPhase === 'exiting') {
-        const nextDoors = Math.min(1, state.doorOpenProgress + clampedDt * 1.4);
+        const nextDoors = Math.min(1, state.doorOpenProgress + clampedDt * 1.8);
         const nextTimer = state.phaseTimerSec - clampedDt;
         set({
           doorOpenProgress: nextDoors,
@@ -1263,18 +1308,38 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
           if (stopEv.boarding_riders.length > 0) {
             const spot = get().guidanceFrame?.incoming_spot;
-            const spawned: RiderEntity[] = stopEv.boarding_riders.map((br, idx) => ({
-              ...br,
-              in_cabin: true,
-              x_cm: doorCX,
-              y_cm: -60 - idx * 35,
-              target_x_cm: spot ? spot.x_cm : doorCX,
-              target_y_cm: spot ? spot.y_cm : Math.round(spec.depth_cm * 0.48),
-            }));
+            const boardingIds = new Set(stopEv.boarding_riders.map((b) => b.id));
+            const tx = spot ? spot.x_cm : doorCX;
+            const ty = spot ? spot.y_cm : Math.round(spec.depth_cm * 0.48);
+            const presentIds = new Set(remaining.map((r) => r.id));
+            const promoted = remaining.map((r) =>
+              boardingIds.has(r.id)
+                ? { ...r, in_cabin: true, target_x_cm: tx, target_y_cm: ty }
+                : r,
+            );
+            const missing: RiderEntity[] = stopEv.boarding_riders
+              .filter((br) => !presentIds.has(br.id))
+              .map((br, idx) => ({
+                ...br,
+                in_cabin: true,
+                x_cm: doorCX + 46 + idx * 24,
+                y_cm: -86 - idx * 28,
+                target_x_cm: tx,
+                target_y_cm: ty,
+              }));
+            const allBoarding = [...promoted.filter((r) => boardingIds.has(r.id)), ...missing];
             set({
-              riders: [...remaining, ...spawned],
+              riders: [...promoted, ...missing],
               midRideSubPhase: 'boarding',
-              phaseTimerSec: 2.8,
+              phaseTimerSec: 3.6,
+              wheelchairBoarded:
+                get().wheelchairBoarded ||
+                allBoarding.some(
+                  (b) =>
+                    b.archetype === 'wheelchair' ||
+                    b.archetype === 'elderly_cane' ||
+                    b.archetype === 'elderly_walker',
+                ),
             });
           } else {
             soundEngine.playDoorSlide();
@@ -1285,7 +1350,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
 
       if (state.midRideSubPhase === 'boarding') {
-        const nextDoors = Math.min(1, state.doorOpenProgress + clampedDt * 1.4);
+        const nextDoors = Math.min(1, state.doorOpenProgress + clampedDt * 1.8);
         const nextTimer = state.phaseTimerSec - clampedDt;
         set({
           doorOpenProgress: nextDoors,

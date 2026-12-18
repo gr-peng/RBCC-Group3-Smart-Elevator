@@ -211,4 +211,113 @@ describe('Team Milestone Scenarios (S1, S2.1, S2.2, S3)', () => {
     expect(useGameStore.getState().skippedCars).toBeGreaterThanOrEqual(1);
     expect(useGameStore.getState().activeBypassEvent?.kind).toBe('lobby_full_passby');
   });
+
+  it('Scenario 04 Two-Way Exchange: stroller waits outside while 2 riders exit to lobby, then stroller rolls smoothly inside without teleporting', async () => {
+    await useGameStore.getState().startNewRun({
+      scenarioId: 'two_way_exchange',
+      liftType: 'standard',
+      startFloor: 10,
+      complianceRate: 1.0,
+    });
+
+    expect(useGameStore.getState().phase).toBe('riding');
+    expect(useGameStore.getState().playerInCabin).toBe(true);
+
+    let sawWaitingStrollerInLobby = false;
+    let sawExitingRidersInLobby = false;
+    let sawStrollerMidThreshold = false;
+    let sawStrollerInsideCabin = false;
+    let prevStrollerY: number | null = null;
+    let maxSingleStepJumpY = 0;
+
+    for (let i = 0; i < 420; i++) {
+      useGameStore.getState().tickSimulation(0.05);
+      const st = useGameStore.getState();
+      const stroller = st.riders.find((r) => r.archetype === 'stroller');
+      if (stroller) {
+        if (prevStrollerY !== null) {
+          maxSingleStepJumpY = Math.max(maxSingleStepJumpY, Math.abs(stroller.y_cm - prevStrollerY));
+        }
+        prevStrollerY = stroller.y_cm;
+        if (!stroller.in_cabin && stroller.y_cm < 0) {
+          sawWaitingStrollerInLobby = true;
+        }
+        if (stroller.in_cabin && stroller.y_cm > -45 && stroller.y_cm < 18) {
+          sawStrollerMidThreshold = true;
+        }
+        if (stroller.in_cabin && stroller.y_cm >= 20) {
+          sawStrollerInsideCabin = true;
+          break;
+        }
+      }
+      const exitedInLobby = st.riders.filter((r) => r.exiting_now && r.y_cm < 0);
+      if (exitedInLobby.length > 0) {
+        sawExitingRidersInLobby = true;
+      }
+    }
+
+    expect(sawWaitingStrollerInLobby).toBe(true);
+    expect(sawExitingRidersInLobby).toBe(true);
+    expect(sawStrollerMidThreshold).toBe(true);
+    expect(sawStrollerInsideCabin).toBe(true);
+    expect(maxSingleStepJumpY).toBeLessThan(15);
+  });
+
+  it('Scenario 03 Trapped Exit: elderly rider at back walks out through doorway into lobby (y_cm < 0)', async () => {
+    await useGameStore.getState().startNewRun({
+      scenarioId: 'trapped_exit',
+      liftType: 'standard',
+      startFloor: 10,
+      complianceRate: 1.0,
+    });
+
+    expect(useGameStore.getState().phase).toBe('riding');
+    let elderCrossedIntoLobby = false;
+
+    for (let i = 0; i < 320; i++) {
+      useGameStore.getState().tickSimulation(0.05);
+      const st = useGameStore.getState();
+      const elder = st.riders.find((r) => r.id.startsWith('exiting_elder'));
+      if (elder && elder.exiting_now && elder.y_cm < 0) {
+        elderCrossedIntoLobby = true;
+        break;
+      }
+    }
+
+    expect(elderCrossedIntoLobby).toBe(true);
+  });
+
+  it('Scenario 14 JEV Stop: waiting wheelchair spawns visibly outside doors before rolling smoothly into cabin', async () => {
+    await useGameStore.getState().startNewRun({
+      scenarioId: 'jev_adaptive_75',
+      liftType: 'standard',
+      startFloor: 10,
+      complianceRate: 1.0,
+    });
+
+    let sawJevSkip = false;
+    let sawWheelchairWaitingLobby = false;
+    let sawWheelchairThreshold = false;
+    let sawWheelchairInCabin = false;
+
+    for (let i = 0; i < 520; i++) {
+      useGameStore.getState().tickSimulation(0.05);
+      const st = useGameStore.getState();
+      if (st.activeBypassEvent?.kind === 'jev_skip') sawJevSkip = true;
+      const wc = st.riders.find((r) => r.archetype === 'wheelchair');
+      if (wc) {
+        if (!wc.in_cabin && wc.y_cm < 0) sawWheelchairWaitingLobby = true;
+        if (wc.in_cabin && wc.y_cm > -45 && wc.y_cm < 18) sawWheelchairThreshold = true;
+        if (wc.in_cabin && wc.y_cm >= 20 && st.wheelchairBoarded) {
+          sawWheelchairInCabin = true;
+          break;
+        }
+      }
+    }
+
+    expect(sawJevSkip).toBe(true);
+    expect(sawWheelchairWaitingLobby).toBe(true);
+    expect(sawWheelchairThreshold).toBe(true);
+    expect(sawWheelchairInCabin).toBe(true);
+  });
 });

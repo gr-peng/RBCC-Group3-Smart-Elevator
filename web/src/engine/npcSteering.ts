@@ -15,12 +15,19 @@ export function stepNpcSteering(
   liftType: LiftClassId,
   dt: number,
   playerPos?: { inCabin: boolean; x_cm: number; y_cm: number },
+  doorsOpen = true,
 ): RiderEntity[] {
   const spec = getLiftSpec(liftType);
   const clampedDt = Math.min(0.08, Math.max(0.001, dt));
   let anyChanged = false;
 
   const next = riders.map((r) => {
+    const enteringFromLobby = r.in_cabin && !r.exiting_now && r.y_cm < 14;
+    // Wait until doors actually open before crossing the threshold in either direction
+    if (!doorsOpen && ((r.exiting_now && r.y_cm <= 26) || enteringFromLobby)) {
+      return r;
+    }
+
     const tx = r.target_x_cm ?? r.x_cm;
     const ty = r.target_y_cm ?? r.y_cm;
     const dx = tx - r.x_cm;
@@ -48,8 +55,8 @@ export function stepNpcSteering(
     let nx = r.x_cm + (dx / dist) * step;
     let ny = r.y_cm + (dy / dist) * step;
 
-    // Gentle separation from player if inside cabin
-    if (r.in_cabin && playerPos?.inCabin) {
+    // Gentle separation from player if already inside cabin interior
+    if (r.in_cabin && !r.exiting_now && r.y_cm >= 14 && playerPos?.inCabin) {
       const pdx = nx - playerPos.x_cm;
       const pdy = ny - playerPos.y_cm;
       const pd = Math.hypot(pdx, pdy);
@@ -62,8 +69,13 @@ export function stepNpcSteering(
     }
 
     if (r.in_cabin && !r.exiting_now) {
-      nx = clamp(nx, 18, spec.width_cm - 18);
-      ny = clamp(ny, 20, spec.depth_cm - 18);
+      if (r.y_cm >= 14) {
+        nx = clamp(nx, 18, spec.width_cm - 18);
+        ny = clamp(ny, 20, spec.depth_cm - 18);
+      } else {
+        // Walking in from the lobby: steer through the open doorway without teleporting ny
+        nx = clamp(nx, spec.door_x_min_cm + 14, spec.door_x_max_cm - 14);
+      }
     }
 
     // Face direction of movement in Three.js coordinates (+X right, -Z deeper into cabin)
@@ -79,13 +91,13 @@ export function stepNpcSteering(
     };
   });
 
-  // Soft pairwise separation for in-cabin non-exiting riders
+  // Soft pairwise separation for in-cabin interior non-exiting riders
   for (let i = 0; i < next.length; i++) {
     const a = next[i];
-    if (!a.in_cabin || a.exiting_now) continue;
+    if (!a.in_cabin || a.exiting_now || a.y_cm < 14) continue;
     for (let j = i + 1; j < next.length; j++) {
       const b = next[j];
-      if (!b.in_cabin || b.exiting_now) continue;
+      if (!b.in_cabin || b.exiting_now || b.y_cm < 14) continue;
       const dx = b.x_cm - a.x_cm;
       const dy = b.y_cm - a.y_cm;
       const d = Math.hypot(dx, dy);

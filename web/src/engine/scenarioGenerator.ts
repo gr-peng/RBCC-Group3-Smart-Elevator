@@ -521,6 +521,10 @@ export function generateScenarioConfig(options: GenerateScenarioOptions = {}): S
     }
 
     case 'trapped_exit': {
+      startsInCabin = true;
+      defaultCameraMode = 'cutaway';
+      if (!options.persona) playerPersona = 'commuter';
+      playerSpawnCm = [doorCX, 38];
       story = `02:15 PM Clinic & Studio Flow — Floor ${startFloor} (${spec.name}). An elderly passenger in the back needs to exit at Floor ${stopFloorHigh} while front door-hogs block the aisle.`;
       const trappedElder = createNpcEntity({
         prefix: 'exiting_elder',
@@ -572,12 +576,16 @@ export function generateScenarioConfig(options: GenerateScenarioOptions = {}): S
         exiting_rider_ids: [trappedElder.id],
         boarding_riders: [],
         request_type: 'comfort',
-        pre_arrival_sec: 6,
+        pre_arrival_sec: 4,
       });
       break;
     }
 
     case 'two_way_exchange': {
+      startsInCabin = true;
+      defaultCameraMode = 'cutaway';
+      if (!options.persona) playerPersona = 'commuter';
+      playerSpawnCm = [Math.round(W * 0.24), Math.round(D * 0.36)];
       story = `04:30 PM Mall / Transit Rush — Floor ${startFloor} (${spec.name}). Simultaneous exit & boarding exchange: 2 riders depart at Floor ${stopFloorHigh} as a parent with baby stroller boards.`;
       const exitA = createNpcEntity({
         prefix: 'exit_a',
@@ -635,12 +643,16 @@ export function generateScenarioConfig(options: GenerateScenarioOptions = {}): S
           }),
         ],
         request_type: 'luggage',
-        pre_arrival_sec: 7,
+        pre_arrival_sec: 4,
       });
       break;
     }
 
     case 'mid_ride_wheelchair': {
+      startsInCabin = true;
+      defaultCameraMode = 'cutaway';
+      if (!options.persona) playerPersona = 'commuter';
+      playerSpawnCm = [doorCX, Math.round(D * 0.36)];
       story = `11:15 AM Lecture Changeover — Floor ${startFloor} (${spec.name}). Board comfortably, then shift <=45 cm mid-ride when Floor ${stopFloorHigh} requests Wheelchair button-panel access.`;
       initialCabin.push(
         createNpcEntity({
@@ -678,7 +690,7 @@ export function generateScenarioConfig(options: GenerateScenarioOptions = {}): S
           }),
         ],
         request_type: 'wheelchair',
-        pre_arrival_sec: 7,
+        pre_arrival_sec: 4,
       });
       break;
     }
@@ -1112,6 +1124,7 @@ export function generateScenarioConfig(options: GenerateScenarioOptions = {}): S
         onboardRiderCount: slots.length + 1,
       });
 
+      const jevStopFloor = Math.max(3, stopFloorHigh - 2);
       midRideStops.push(
         {
           floor: stopFloorHigh,
@@ -1121,11 +1134,11 @@ export function generateScenarioConfig(options: GenerateScenarioOptions = {}): S
           exiting_rider_ids: [],
           boarding_riders: [],
           request_type: 'luggage',
-          pre_arrival_sec: 4,
+          pre_arrival_sec: 3,
         },
         {
-          floor: stopFloorLow,
-          title: `Floor ${stopFloorLow} — JEV Adaptive Stop + Wheelchair Shift`,
+          floor: jevStopFloor,
+          title: `Floor ${jevStopFloor} — JEV Adaptive Stop + Wheelchair Shift`,
           kind: 'jev_adaptive',
           jev_decision: stopJev,
           exiting_rider_ids: [],
@@ -1140,7 +1153,7 @@ export function generateScenarioConfig(options: GenerateScenarioOptions = {}): S
             }),
           ],
           request_type: 'wheelchair',
-          pre_arrival_sec: 5,
+          pre_arrival_sec: 4,
         },
       );
       break;
