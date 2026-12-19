@@ -292,6 +292,8 @@ async def relay_connect(ws: WebSocket):
                         await _relay_send(peer_ws, msg)
             elif mtype == "request_snapshot":
                 await _relay_send(ws, _build_fleet_snapshot())
+            elif mtype == "ping":
+                continue
     except WebSocketDisconnect:
         pass
     finally:

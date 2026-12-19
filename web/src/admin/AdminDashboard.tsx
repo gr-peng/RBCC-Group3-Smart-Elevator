@@ -34,6 +34,7 @@ import { JudgeSwapBar } from './JudgeSwapBar';
 export const AdminDashboard: React.FC = () => {
   const relayRef = useRef<LocalRelayAdapter | null>(null);
   const simRef = useRef<FleetSimulator | null>(null);
+  const unmatchedBackendSinceRef = useRef<Map<string, number>>(new Map());
   const [showQr, setShowQr] = useState(false);
   const [milestoneFilter, setMilestoneFilter] = useState<'ALL' | 'S1' | 'S2.1' | 'S2.2' | 'S3'>('ALL');
   const [scenarioFilter, setScenarioFilter] = useState<'ALL' | ScenarioId>('ALL');
@@ -118,23 +119,49 @@ export const AdminDashboard: React.FC = () => {
   }, [applySnapshot, pruneStaleDevices, removeDevice, setTransport, updatePreview, upsertTelemetry]);
 
   const directBackendRecords = useMemo<FleetDeviceRecord[]>(() => {
+    const now = Date.now();
+    const devices = Object.values(devicesMap);
+    const anyRelayConnecting = devices.some((d) => d.telemetry.backendStatus === 'connecting');
     const relaySessionIds = new Set(
-      Object.values(devicesMap)
+      devices
         .map((d) => d.telemetry.backendSessionId)
         .filter((id): id is string => Boolean(id)),
     );
+    const activeIds = new Set(backendHealth.sessions.map((s) => s.session_id));
+    for (const id of Array.from(unmatchedBackendSinceRef.current.keys())) {
+      if (!activeIds.has(id) || relaySessionIds.has(id)) {
+        unmatchedBackendSinceRef.current.delete(id);
+      }
+    }
     return backendHealth.sessions
-      .filter((s) => !relaySessionIds.has(s.session_id))
+      .filter((s) => {
+        if (relaySessionIds.has(s.session_id)) return false;
+        const firstSeen = unmatchedBackendSinceRef.current.get(s.session_id);
+        if (firstSeen === undefined) {
+          unmatchedBackendSinceRef.current.set(s.session_id, now);
+          return false;
+        }
+        return !anyRelayConnecting && now - firstSeen >= 4000;
+      })
       .map((s) => ({ telemetry: backendSessionToTelemetry(s), preview: null }));
   }, [backendHealth.sessions, devicesMap]);
 
   const deviceList = useMemo(
     () =>
       [...Object.values(devicesMap), ...directBackendRecords].sort(
-        (a, b) => a.telemetry.connectedAt - b.telemetry.connectedAt,
+        (a, b) =>
+          a.telemetry.connectedAt - b.telemetry.connectedAt ||
+          a.telemetry.deviceId.localeCompare(b.telemetry.deviceId),
       ),
     [devicesMap, directBackendRecords],
   );
+
+  // Keep selected device pinned so 2-user cards and cameras never bounce unpredictably
+  useEffect(() => {
+    if (!selectedDeviceId && deviceList.length > 0) {
+      setSelectedDeviceId(deviceList[0].telemetry.deviceId);
+    }
+  }, [deviceList, selectedDeviceId, setSelectedDeviceId]);
 
   const selectedRecord = selectedDeviceId
     ? deviceList.find((d) => d.telemetry.deviceId === selectedDeviceId) ?? deviceList[0] ?? null
@@ -487,7 +514,9 @@ export const AdminDashboard: React.FC = () => {
       {/* QWEN3-VL VISION & BOUNDING BOX MONITOR */}
       <QwenVisionPanel
         backendHealth={backendHealth}
+        devices={deviceList.map((d) => d.telemetry)}
         selectedDevice={selectedRecord?.telemetry ?? null}
+        onSelectDevice={setSelectedDeviceId}
         suspendWebGL={Boolean(spectatingRecord)}
         onScanComplete={() => void refreshBackendStatus()}
       />

@@ -25,6 +25,8 @@ export class LocalRelayAdapter implements SessionSyncAdapter {
   private handlers: SessionSyncHandlers = {};
   private transport: SyncTransportKind = 'disconnected';
   private reconnectTimer: number | null = null;
+  private pingTimer: number | null = null;
+  private seenCommandIds = new Set<string>();
   private closedManually = false;
 
   public getTransportKind(): SyncTransportKind {
@@ -78,6 +80,12 @@ export class LocalRelayAdapter implements SessionSyncAdapter {
             deviceId: this.deviceId,
           }),
         );
+        if (this.pingTimer !== null) window.clearInterval(this.pingTimer);
+        this.pingTimer = window.setInterval(() => {
+          if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+            this.ws.send(JSON.stringify({ type: 'ping' }));
+          }
+        }, 20000);
       };
 
       ws.onmessage = (ev) => {
@@ -90,6 +98,10 @@ export class LocalRelayAdapter implements SessionSyncAdapter {
       };
 
       ws.onclose = () => {
+        if (this.pingTimer !== null) {
+          window.clearInterval(this.pingTimer);
+          this.pingTimer = null;
+        }
         if (this.ws === ws) this.ws = null;
         if (!this.closedManually) {
           this.setTransport(this.bc ? 'broadcast_channel' : 'disconnected');
@@ -138,6 +150,14 @@ export class LocalRelayAdapter implements SessionSyncAdapter {
       }
       case 'admin_command': {
         const cmd = msg as unknown as AdminCommandMessage;
+        if (cmd.commandId) {
+          if (this.seenCommandIds.has(cmd.commandId)) break;
+          this.seenCommandIds.add(cmd.commandId);
+          if (this.seenCommandIds.size > 64) {
+            const first = this.seenCommandIds.values().next().value;
+            if (first !== undefined) this.seenCommandIds.delete(first);
+          }
+        }
         if (
           this.role === 'player' &&
           (cmd.targetDeviceId === 'ALL' || cmd.targetDeviceId === this.deviceId)
@@ -164,6 +184,10 @@ export class LocalRelayAdapter implements SessionSyncAdapter {
 
   public disconnect(): void {
     this.closedManually = true;
+    if (this.pingTimer !== null) {
+      window.clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;

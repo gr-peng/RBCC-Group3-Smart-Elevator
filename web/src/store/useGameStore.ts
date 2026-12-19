@@ -65,6 +65,8 @@ function defaultDeviceId(): string {
   return id;
 }
 
+const SESSION_CONNECTED_AT = Date.now();
+
 function defaultDeviceLabel(mode: ClientDeviceMode): string {
   if (typeof navigator === 'undefined') return 'Desktop-01';
   const ua = navigator.userAgent;
@@ -2626,7 +2628,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         backendStatus,
         backendSessionId: connectionStatus === 'live_sim' && sessionId ? sessionId : undefined,
         solverLatencyMs: lastSolverLatencyMs,
-        connectedAt: Date.now(),
+        connectedAt: SESSION_CONNECTED_AT,
         updatedAt: Date.now(),
         fps: s.fps,
         paused: s.paused,

@@ -52,9 +52,13 @@ export const useFleetStore = create<FleetStoreState>((set, get) => ({
     const next: Record<string, FleetDeviceRecord> = { ...get().devices };
     for (const rec of records) {
       if (rec?.telemetry?.deviceId) {
+        const existing = next[rec.telemetry.deviceId];
         next[rec.telemetry.deviceId] = {
-          telemetry: rec.telemetry,
-          preview: rec.preview ?? next[rec.telemetry.deviceId]?.preview ?? null,
+          telemetry: {
+            ...rec.telemetry,
+            connectedAt: existing?.telemetry.connectedAt ?? rec.telemetry.connectedAt,
+          },
+          preview: rec.preview ?? existing?.preview ?? null,
         };
       }
     }
@@ -80,7 +84,10 @@ export const useFleetStore = create<FleetStoreState>((set, get) => ({
       devices: {
         ...s.devices,
         [telemetry.deviceId]: {
-          telemetry,
+          telemetry: {
+            ...telemetry,
+            connectedAt: prev?.telemetry.connectedAt ?? telemetry.connectedAt,
+          },
           preview: prev?.preview ?? null,
         },
       },

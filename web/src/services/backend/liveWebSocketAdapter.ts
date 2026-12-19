@@ -23,6 +23,9 @@ export class LiveWebSocketAdapter {
   allowed?: string[];
   private pending?: AbortController;
   private timer?: number;
+  private reconnectTimer?: number;
+  private reconnectAttempts = 0;
+  private lastStartArgs?: { opts: GenerateScenarioOptions; seed: number | undefined; onFrame: (f: GuidanceFrame) => void; onReject: (message: string) => void };
   private preset?: Preset;
   private lastSeq = -1;
   private requestedStep?: { x: number; y: number; until: number; walking?: boolean };
@@ -40,6 +43,8 @@ export class LiveWebSocketAdapter {
   disconnect() {
     this.pending?.abort();
     window.clearTimeout(this.timer);
+    window.clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = undefined;
     const socket = this.ws;
     this.ws = undefined;
     socket?.close();
@@ -58,12 +63,15 @@ export class LiveWebSocketAdapter {
   }
 
   async start(opts: GenerateScenarioOptions, seed: number | undefined,
-    onFrame: (f: GuidanceFrame) => void, onReject: (message: string) => void) {
+    onFrame: (f: GuidanceFrame) => void, onReject: (message: string) => void,
+    isReconnect = false) {
     this.disconnect();
+    this.lastStartArgs = { opts, seed, onFrame, onReject };
+    if (!isReconnect) this.reconnectAttempts = 0;
     const controller = this.pending = new AbortController();
     const id = 'sm-' + Array.from(crypto.getRandomValues(new Uint32Array(2)), x => x.toString(36)).join('-');
     this.status('connecting', id);
-    this.timer = window.setTimeout(() => this.fail('No scenario or session response'), aiDemo ? 85000 : 12000);
+    this.timer = window.setTimeout(() => this.fail('No scenario or session response'), isNotebook ? 85000 : 30000);
     try {
       if (!this.fits) {
         const response = await fetch('/api/catalog', { signal: controller.signal });
@@ -82,8 +90,9 @@ export class LiveWebSocketAdapter {
       const mission = (aiDemo || opts.preferMission || body.scenario_id === 0) ? selected?.id : undefined;
       useVision.setState({ mission, showcase: showcase || !!mission, comparison: null, events: [],
         action: '', decisions: [], applied: 0, result: undefined, reason: undefined, busy: false });
-      if (aiDemo && (!mission || mission === 'vienna_door_hog' || mission === 'jev_adaptive_75')) {
-        await inspectProp(controller.signal);
+      if (aiDemo && (!mission || mission === 'vienna_door_hog' || mission === 'jev_adaptive_75') && !useVision.getState().result) {
+        // Warm Qwen vision triage in the background so two users never stall session startup behind the GPU
+        void inspectProp(controller.signal);
       }
       if (controller.signal.aborted) return;
       const request = mission ? { mission, seed, compliance_rate: body.compliance_rate } : showcase ? { ...body, showcase } : body;
@@ -119,8 +128,11 @@ export class LiveWebSocketAdapter {
         }
         if (msg.seq <= this.lastSeq) return;
         window.clearTimeout(this.timer);
-        this.timer = window.setTimeout(() => this.fail('Session stopped sending frames'), isNotebook ? 75000 : 5000);
-        if (this.lastSeq < 0) this.status('live_sim', id);
+        this.timer = window.setTimeout(() => this.fail('Session stopped sending frames'), isNotebook ? 75000 : 25000);
+        if (this.lastSeq < 0) {
+          this.reconnectAttempts = 0;
+          this.status('live_sim', id);
+        }
         this.lastSeq = msg.seq;
         if (msg.phase === 'idle') return;
         if (msg.mission !== data.mission || msg.scenario_id !== data.scenario_id || msg.lift_type !== data.lift_type) {
@@ -149,7 +161,18 @@ export class LiveWebSocketAdapter {
         onFrame(msg);
       };
       socket.onclose = socket.onerror = () => {
-        if (this.ws === socket) this.fail('FastAPI socket unavailable');
+        if (this.ws !== socket) return;
+        if (this.lastStartArgs && this.reconnectAttempts < 2) {
+          this.reconnectAttempts += 1;
+          const args = this.lastStartArgs;
+          this.disconnect();
+          this.status('connecting', undefined, `Reconnecting (${this.reconnectAttempts}/2)…`);
+          this.reconnectTimer = window.setTimeout(() => {
+            void this.start(args.opts, args.seed, args.onFrame, args.onReject, true);
+          }, 1200);
+          return;
+        }
+        this.fail('FastAPI socket unavailable');
       };
       return config;
     } catch (e) {

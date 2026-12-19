@@ -85,18 +85,27 @@ class LocalQwen:
         return self.proc.batch_decode(ids[:,inputs.input_ids.shape[1]:],
                                       skip_special_tokens=True)[0].strip()
 
-    async def ask(self, schema, prompt, image=None, seconds=.85, max_new_tokens=96):
+    async def ask(self, schema, prompt, image=None, seconds=.85, max_new_tokens=96,
+                  wait_for_busy=False, max_timeout=None):
         if not self.enabled:
             return None,"disabled"
+        timeout = float(os.getenv("SM_AI_TIMEOUT_S",str(seconds)))
+        if max_timeout is not None:
+            timeout = min(timeout, max_timeout)
         if self.pending is not None and not self.pending.done():
-            return None,"busy"
+            if not wait_for_busy:
+                return None,"busy"
+            busy_future = asyncio.wrap_future(self.pending)
+            busy_future.add_done_callback(lambda f: None if f.cancelled() else f.exception())
+            await asyncio.wait([busy_future], timeout=min(timeout, 12.0))
+            if self.pending is not None and not self.pending.done():
+                return None,"busy"
         if max_new_tokens == 96:
             self.pending = self.worker.submit(self.generate,prompt,image)
         else:
             self.pending = self.worker.submit(self.generate,prompt,image,max_new_tokens)
         # Wait without queuing additional requests behind a slow initial download.
         try:
-            timeout = float(os.getenv("SM_AI_TIMEOUT_S",str(seconds)))
             future = asyncio.wrap_future(self.pending)
             future.add_done_callback(lambda f: None if f.cancelled() else f.exception())
             done, _ = await asyncio.wait([future],timeout=timeout)
@@ -133,7 +142,8 @@ async def make_scenario(req):
     context = {k:s[k] for k in ("title","persona","lift_type","floor","stops")}
     result,reason = await qwen.ask(Caption,
         'Write a short campus elevator scene title in English letters and spaces only. '
-        'Return JSON only like {"text":"A busy morning at the library"}. Context '+json.dumps(context))
+        'Return JSON only like {"text":"A busy morning at the library"}. Context '+json.dumps(context),
+        max_timeout=2.5)
     if result and any(n != str(s["floor"]) for n in re.findall(r"\d+",result.text)):
         result,reason = None,"ungrounded_floor"
     s["story"] = result.text if result else f'{s["title"]} on floor {s["floor"]}'
@@ -207,7 +217,8 @@ async def triage(req):
             'Measure the prop tight bounding box in normalized 0-1000 coordinates [x1, y1, x2, y2] '
             'and your honest confidence score in [0, 1]. '
             'Respond with JSON only containing keys "item", "bbox_2d", and "confidence". '
-            f'Estimated real-world dimensions: {req.width_cm} by {req.height_cm} cm.', image, 1.15, max_new_tokens=128)
+            f'Estimated real-world dimensions: {req.width_cm} by {req.height_cm} cm.', image, 1.15, max_new_tokens=128,
+            wait_for_busy=True)
     else:
         result,reason = None,"no_sprite"
     latency_ms = int(round((time.monotonic() - t0) * 1000))
@@ -355,6 +366,7 @@ async def detect_cabin(req):
         image,
         seconds=25.0,
         max_new_tokens=480,
+        wait_for_busy=True,
     )
     latency_ms = int(round((time.monotonic() - t0) * 1000))
 
