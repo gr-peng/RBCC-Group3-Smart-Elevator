@@ -304,6 +304,7 @@ export interface GameStoreState {
   runNumber: number;
   /** Increments each time the player lands in YOUR SPOT / their new ring. */
   spotConfirmNonce: number;
+  remoteRecenterNonce: number;
   midShiftFollowed: boolean;
   /** Spot captured when the doors open, so YOUR SPOT stays put once the player is inside. */
   lockedSpot: IncomingSpot | null;
@@ -1709,6 +1710,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     loopHeld: false,
     runNumber: 1,
     spotConfirmNonce: 0,
+    remoteRecenterNonce: 0,
     midShiftFollowed: false,
     lockedSpot: null,
     snapQueue: [],
@@ -2484,6 +2486,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
             break;
           case 'rename_device':
             state.setDeviceName(action.deviceName);
+            break;
+          case 'recenter_vr':
+            set((s) => ({ remoteRecenterNonce: s.remoteRecenterNonce + 1 }));
+            state.showToast('Operator recentered VR view');
             break;
           case 'send_toast':
             state.showToast(action.message, 6000);

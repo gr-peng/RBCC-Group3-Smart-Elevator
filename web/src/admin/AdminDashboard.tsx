@@ -29,6 +29,7 @@ import { SpectatorModal } from './SpectatorModal';
 import { QrJoinModal } from './QrJoinModal';
 import { FleetSimulator } from './FleetSimulator';
 import { QwenVisionPanel } from './QwenVisionPanel';
+import { JudgeSwapBar } from './JudgeSwapBar';
 
 export const AdminDashboard: React.FC = () => {
   const relayRef = useRef<LocalRelayAdapter | null>(null);
@@ -453,6 +454,9 @@ export const AdminDashboard: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* 4-JUDGE 2-MIN + 2-MIN HEADSET SWAP & SCOREBOARD */}
+      <JudgeSwapBar devices={deviceList} onDispatchCommand={dispatchCommand} />
 
       {/* 14-SCENARIO COVERAGE & QUICK-FILTER STRIP */}
       <div className="flex items-center gap-1.5 overflow-x-auto border-b border-ink/30 bg-concrete/70 px-4 py-1.5 font-mono text-[10px]">

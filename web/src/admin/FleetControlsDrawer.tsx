@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Radio, Send, Sliders, Zap } from 'lucide-react';
+import { Crosshair, Radio, Send, Sliders, Zap } from 'lucide-react';
 import { LIFT_CLASS_LIST, type LiftClassId } from '../engine/liftSpecs';
 import { SCENARIO_CATALOG } from '../engine/scenarioGenerator';
 import type { PlayerPersona, ScenarioId } from '../types/contract';
@@ -258,7 +258,7 @@ export const FleetControlsDrawer: React.FC<FleetControlsDrawerProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-1 font-mono text-[10px] font-bold">
+          <div className="mb-2 grid grid-cols-3 gap-1 font-mono text-[10px] font-bold">
             {(
               [
                 { id: 'first_person' as CameraMode, label: '1st-Person' },
@@ -275,6 +275,16 @@ export const FleetControlsDrawer: React.FC<FleetControlsDrawerProps> = ({
               </button>
             ))}
           </div>
+
+          <button
+            type="button"
+            onClick={() => send({ kind: 'recenter_vr' })}
+            className="swiss-btn flex w-full items-center justify-center gap-1.5 bg-amber-100 py-1.5 font-mono text-[10px] font-bold text-ink hover:bg-signal"
+            title="Re-zero phone gyroscope view toward elevator doors without removing headset"
+          >
+            <Crosshair className="h-3.5 w-3.5" />
+            Recenter VR Headset View
+          </button>
         </div>
 
         {/* 3. Live Event & Chaos Injector */}

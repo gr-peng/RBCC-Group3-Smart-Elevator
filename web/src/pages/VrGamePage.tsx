@@ -122,6 +122,14 @@ export const VrGamePage: React.FC = () => {
   const debriefAutoRestartSec = useGameStore((s) => s.debriefAutoRestartSec);
   const autoLoopEnabled = useGameStore((s) => s.autoLoopEnabled);
   const operatorToast = useGameStore((s) => s.operatorToast);
+  const remoteRecenterNonce = useGameStore((s) => s.remoteRecenterNonce);
+
+  // Allow judges on /admin to remotely recenter VR gyro during the 2:00 headset swap
+  useEffect(() => {
+    if (remoteRecenterNonce > 0) {
+      setRecenterNonce((n) => n + 1);
+    }
+  }, [remoteRecenterNonce]);
 
   const selectHallRequest = useGameStore((s) => s.selectHallRequest);
   const callLift = useGameStore((s) => s.callLift);
