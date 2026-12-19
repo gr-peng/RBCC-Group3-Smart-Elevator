@@ -1,4 +1,4 @@
-export const ADVANCE_MS = 10000;
+export const ADVANCE_MS = 3000;
 
 export function nextRideIndex(index: number, count: number) {
   return (index + 1) % count;

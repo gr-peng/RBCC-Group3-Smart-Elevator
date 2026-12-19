@@ -5,6 +5,8 @@ describe('VR automatic progression', () => {
   it('advances exactly once, ignoring time spent paused', () => {
     const advance = vi.fn();
     const clock = new RideCountdown();
+    expect(clock.tick(0, advance)).toBe(3);
+    expect(ADVANCE_MS).toBe(3000);
     expect(clock.tick(ADVANCE_MS - 1, advance)).toBe(1);
     expect(clock.tick(0, advance)).toBe(1);
     expect(advance).not.toHaveBeenCalled();

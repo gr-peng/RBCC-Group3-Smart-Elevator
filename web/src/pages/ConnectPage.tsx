@@ -2,6 +2,7 @@ import React, {useState, useEffect} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
 import {ArrowDown, ArrowUp, ArrowUpRight, CheckCircle2, Crosshair, Headset, ScanLine, Smartphone} from 'lucide-react';
 import {PhoneMirror, usePhoneMirror} from './PhoneMirror';
+import { ADVANCE_MS } from '../vr/rideSelection';
 
 type Config = {ip:string; game:string; preview:string; secure:string; fingerprint:string; expires:string};
 
@@ -69,7 +70,7 @@ export function ConnectPage() {
         </section>
       </div>
       <footer className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-ink/40 pt-5 text-sm">
-        <span>16 rides · 10s to the next ride · Choose rides from the dashboard</span>
+        <span>16 rides · {ADVANCE_MS / 1000}s to the next ride · Choose rides from the dashboard</span>
         <nav className="flex flex-wrap gap-4 font-bold">{[[conf.game,'Play on PC'],['/admin','Monitor']].map(([href,title])=>
           <a key={title} href={href} target="_blank" rel="noreferrer" className="flex items-center gap-1 underline underline-offset-4">{title}<ArrowUpRight size={14}/></a>)}</nav>
       </footer>

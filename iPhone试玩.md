@@ -24,7 +24,9 @@ Every ride starts facing the center of the elevator doors. This includes replays
 
 Turn your head to follow the yellow arrow. Hold the center dot on the highlighted target for one second to activate it. Look away to cancel. A floor ring moves you to the required spot. The headset does not accept controller input or offer a ride picker.
 
-Each ride advances after a 10-second results screen. Ride 16 returns to ride 1. To change rides manually, select the device and push a scenario from the operator dashboard.
+Hold the dot on a clear floor spot for one second to move there. Look away before choosing another spot. Buttons and task rings take priority. Closed doors, other passengers and scripted sequences can restrict movement.
+
+Each ride advances after a 3-second results screen. Ride 16 returns to ride 1. To change rides manually, select the device and push a scenario from the operator dashboard.
 
 On the first launch of **Make room**, the lift is called and you board automatically. Look at the highlighted **1**, then the new ring at floor 8 to clear space for the wheelchair.
 

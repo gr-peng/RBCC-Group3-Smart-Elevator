@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { deriveNextAction, useGameStore } from '../store/useGameStore';
+import { getLiftSpec } from '../engine/liftSpecs';
+import { threeToCm } from '../types/contract';
 
 export interface GazeState {
   targetLabel: string | null;
@@ -103,6 +105,18 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
   const point = useMemo(() => new THREE.Vector3(), []);
   const aim = useMemo(() => new THREE.Vector3(), []);
   const targets = useRef<THREE.Object3D[]>([]);
+  const floors = useRef<THREE.Object3D[]>([]);
+  const floorRay = useMemo(() => new THREE.Raycaster(undefined, undefined, .5, 4.2), []);
+  const lastAim = useRef<THREE.Vector3 | null>(null);
+  const floorMarker = useMemo(() => {
+    const marker = new THREE.Mesh(
+      new THREE.RingGeometry(.135, .165, 48),
+      new THREE.MeshBasicMaterial({color: '#ffed45', toneMapped: false, depthWrite: false}),
+    );
+    marker.rotation.x = -Math.PI / 2;
+    marker.visible = false;
+    return marker;
+  }, []);
   const lastStep = useRef('');
   const currentTargetRef = useRef<THREE.Object3D | null>(null);
   const dwellRef = useRef(0);
@@ -134,18 +148,22 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
     if (!enabled) return;
     const attached = !camera.parent;
     if (attached) scene.add(camera);
+    scene.add(floorMarker);
     camera.add(reticleMesh, guide.group);
     return () => {
+      scene.remove(floorMarker);
       camera.remove(reticleMesh, guide.group);
       if (attached) scene.remove(camera);
     };
-  }, [enabled, camera, scene, reticleMesh, guide]);
+  }, [enabled, camera, scene, reticleMesh, guide, floorMarker]);
 
   useEffect(() => () => {
     reticleMesh.geometry.dispose();
     reticleMesh.material.dispose();
+    floorMarker.geometry.dispose();
+    floorMarker.material.dispose();
     guide.dispose();
-  }, [reticleMesh, guide]);
+  }, [reticleMesh, guide, floorMarker]);
 
   useFrame(({clock}, dt) => {
     if (!enabled) return;
@@ -159,6 +177,7 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
     const mat = reticleMesh.material;
     reticleMesh.visible = !blocked;
     guide.group.visible = false;
+    floorMarker.visible = false;
     const report = (targetLabel: string | null, progress: number) => {
       const last = lastReportRef.current;
       if (last.targetLabel !== targetLabel || Math.abs(progress - last.progress) >= .05 ||
@@ -168,6 +187,8 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
       }
     };
     if (step !== lastStep.current || blocked) {
+      if (gs.restartPending || gs.phase === 'debrief') lastAim.current = null;
+      floors.current.length = 0;
       targets.current.length = 0;
       lastStep.current = step;
       currentTargetRef.current = null;
@@ -175,8 +196,7 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
       dwellRef.current = 0;
     }
 
-    // Only accept the current objective. Wrong floors and incidental looks at
-    // the floor cannot steal the dwell. Both cabin panels remain usable.
+    // Give the current objective priority over any floor behind it.
     let best: THREE.Object3D | null = null;
     let alignment = -2;
     if (!blocked && ['call','move','press','shift','rotate'].includes(action)) {
@@ -203,7 +223,7 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
       }
     }
     const radius = action === 'move' ? 10 : action === 'rotate' ? 16 : 6;
-    const locked = best && alignment >= Math.cos(THREE.MathUtils.degToRad(radius + (best === currentTargetRef.current ? 2 : 0)));
+    let locked = best && alignment >= Math.cos(THREE.MathUtils.degToRad(radius + (best === currentTargetRef.current ? 2 : 0)));
     if (best) {
       const {group, halo, arrow} = guide;
       group.visible = true;
@@ -220,6 +240,48 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
       const distance = Math.min(.36, Math.hypot(x,y)*scale*.57);
       arrow.position.set(Math.cos(angle)*distance,Math.sin(angle)*distance,-depth);
       arrow.rotation.z = angle - Math.PI/2;
+    }
+    // A stationary head must not keep moving the player as the viewpoint moves.
+    const direction = camera.getWorldDirection(floorRay.ray.direction);
+    if (lastAim.current && direction.dot(lastAim.current) < Math.cos(Math.PI / 30)) {
+      lastAim.current = null;
+    }
+    const canWalk = !blocked && !locked && !lastAim.current && direction.y < 0 &&
+      (!gs.task || gs.task.action === 'move');
+    if (canWalk) {
+      if (!floors.current.length || floors.current.some(f => !f.parent)) {
+        floors.current.length = 0;
+        scene.traverseVisible(node => {
+          if (node.userData?.vrWalkableFloor) floors.current.push(node);
+        });
+      }
+      camera.getWorldPosition(floorRay.ray.origin);
+      const hit = floorRay.intersectObjects(floors.current, false)[0];
+      if (hit && Math.abs(hit.point.y) < .01) {
+        const spec = getLiftSpec(gs.liftType);
+        const [x,y] = threeToCm(hit.point.x, hit.point.z, spec);
+        const cabin = hit.object.userData.vrWalkableFloor === 'cabin';
+        const open = gs.phase === 'doors_open' && gs.doorOpenProgress > .75 &&
+          gs.guidanceFrame?.lobby_status !== 'FULL';
+        const reachable = cabin
+          ? (gs.playerInCabin || open) && x >= 0 && x <= spec.width_cm && y >= 0 && y <= spec.depth_cm
+          : (!gs.playerInCabin || (gs.task?.action === 'move' && open)) && y <= -18;
+        if (reachable && Math.hypot(x - gs.playerXcm, y - gs.playerYcm) >= 8) {
+          // Anchor the destination during small head tremors. A new spot starts a fresh dwell.
+          if (currentTargetRef.current !== floorMarker || floorMarker.position.distanceTo(hit.point) > .22) {
+            floorMarker.position.copy(hit.point);
+            floorMarker.position.y += .015;
+            floorMarker.userData.vrInteract = {
+              label: cabin && !gs.playerInCabin ? 'Move Into Lift' : 'Move Here',
+              onTrigger: () => useGameStore.getState().gazeMoveTo(x, y),
+            };
+            currentTargetRef.current = null;
+          }
+          floorMarker.visible = true;
+          best = floorMarker;
+          locked = true;
+        }
+      }
     }
     if (!locked || !best || best !== currentTargetRef.current) {
       currentTargetRef.current = locked ? best : null;
@@ -238,6 +300,7 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
     report(best.userData.vrInteract.label, progress);
     if (progress === 1 && !firedRef.current) {
       firedRef.current = true;
+      lastAim.current = direction.clone();
       best.userData.vrInteract.onTrigger();
     }
   });

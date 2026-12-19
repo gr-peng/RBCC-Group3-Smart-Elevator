@@ -58,5 +58,13 @@ async function run(){
   assert.equal(pose.phase,'lobby');
   await prompt.waitFor({timeout:4000});
   console.log('PASS head tracking turns 90 degrees and controller keys cannot move or confirm');
+  const tilt=Math.atan2(60,pose.playerEyeHeightM*100)*180/Math.PI;
+  await page.evaluate(beta=>window.dispatchEvent(Object.assign(
+    new Event('deviceorientation'),{alpha:90,beta,gamma:0})),tilt);
+  await until(p=>Math.abs(p.playerXcm-start.playerXcm+60)<3);
+  await page.waitForTimeout(1800);
+  assert.ok(Math.abs(pose.playerXcm-start.playerXcm+60)<3);
+  assert.equal(pose.phase,'lobby');
+  console.log('PASS stationary floor gaze moves once in the lobby');
 }
 run().catch(e=>{console.error(e.message,e.cause?.code);process.exitCode=1;}).finally(()=>browser?.close());
