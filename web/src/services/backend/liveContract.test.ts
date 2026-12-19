@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { LiveWebSocketAdapter } from './liveWebSocketAdapter';
+import { liveAction } from './liveRide';
+import type { GameStoreState } from '../../store/useGameStore';
 import { readFileSync } from 'node:fs';
 import type { GuidanceFrame as Frame } from '../../../../shared/v1';
 import { SCENARIO_CATALOG } from '../../engine/scenarioGenerator';
@@ -9,6 +12,45 @@ const fixture = JSON.parse(readFileSync(new URL('../../../../shared/doorway.json
 const [moving, open] = fixture.server as Frame[];
 
 describe('FastAPI v1 → Space Matters', () => {
+  it('sends one bounded gaze destination and waits for the server before accepting another step', () => {
+    const client = new LiveWebSocketAdapter(vi.fn());
+    const send = vi.spyOn(client,'send').mockReturnValue(true);
+    const me = {...open.riders[0], id:'player', x_cm:90, y_cm:35, width_cm:40, depth_cm:40};
+    client.frame = {...open, phase:'select_floor', riders:[me]};
+    client.moveTo(120.4, -10, 180, 180, 0.5, -0.3);
+    client.walk(0, -7, 180, 180, 0, 0);
+    client.moveTo(30, 40, 180, 180, 0, 0);
+    expect(send).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({x_cm:120,y_cm:20,yaw_rad:0.5,pitch_rad:-0.3}));
+    expect(client.frame.riders[0].x_cm).toBe(90);
+  });
+
+  it('bounds walking, waits for the server, and defers a simultaneous floor selection', () => {
+    const client = new LiveWebSocketAdapter(vi.fn());
+    const send = vi.spyOn(client,'send').mockReturnValue(true);
+    const me = {...open.riders[0], id:'player', x_cm:90, y_cm:35, width_cm:40, depth_cm:40};
+    client.frame = {...open, phase:'select_floor', floor:10, riders:[me]};
+    client.walk(-20,0,180,180,0,0);
+    client.walk(-20,0,180,180,0,0);
+    expect(send).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({x_cm:83,y_cm:35}));
+    liveAction(client, {} as GameStoreState, vi.fn(), 1);
+    expect(send).toHaveBeenCalledOnce();
+    expect(client.pendingFloor).toBe(1);
+  });
+
+  it('keeps the rider inside the walls and gives people boarding priority', () => {
+    const client = new LiveWebSocketAdapter(vi.fn());
+    const send = vi.spyOn(client,'send').mockReturnValue(true);
+    const me = {...open.riders[0], id:'player', x_cm:22, y_cm:35, width_cm:40, depth_cm:40};
+    client.frame = {...open, riders:[me,{...open.riders[1],action:'board'}]};
+    client.walk(-7,0,180,180,0,0);
+    expect(send).not.toHaveBeenCalled();
+    client.frame.riders = [me];
+    client.walk(-7,0,180,180,0,0);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({x_cm:20,y_cm:35}));
+  });
+
   it('keeps an intermediate pose distinct from the assigned target', () => {
     const f = guidance(moving);
     const rider = f.riders.find(r => r.id === 'npc_2');

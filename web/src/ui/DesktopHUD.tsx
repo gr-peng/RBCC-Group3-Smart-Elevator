@@ -1,6 +1,7 @@
 import { useVision } from '../services/backend/notebook';
 import { MissionMenu } from './MissionMenu';
 import { VisionPanel } from './VisionPanel';
+import { SpotConfirmFlash } from './SpotConfirmFlash';
 import { useNetworkStore } from '../store/useNetworkStore';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -45,8 +46,8 @@ const HALL_PADS: {
   { id: 'wheelchair', label: 'Wheelchair', Icon: Accessibility },
 ];
 
-/** Bottom-center: single contextual action pill for the current step only. */
-const BottomActionPill: React.FC = () => {
+/** One contextual action for the current step. */
+const ActionPill: React.FC = () => {
   const phase = useGameStore((s) => s.phase);
   const liveStatus = useGameStore(s => useNetworkStore.getState().live ? s.guidanceFrame?.lobby_status : null);
   const paused = useGameStore((s) => s.paused);
@@ -534,17 +535,14 @@ export const DesktopHUD: React.FC = () => {
       {live && <VisionPanel />}
       {live && !drawerOpen && phase !== 'debrief' && <MissionMenu />}
 
-      {/* Remote Operator Toast */}
-      {operatorToast && (
-        <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center px-4">
+      <div className="pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 flex-col items-center gap-2 px-4">
+        <SpotConfirmFlash />
+        {operatorToast && (
           <div role="status" className="sm-surface-dark sm-anim-enter max-w-lg px-4 py-2 text-center text-[13px] text-signal">
             {operatorToast}
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Minimal Single-Focus Bottom Action Pill + Optional Decision / External Cam Strip */}
-      <footer className="flex flex-col items-center gap-2 pb-0.5">
         {activeBypassEvent && phase !== 'debrief' && (
           <div
             role="status"
@@ -613,8 +611,8 @@ export const DesktopHUD: React.FC = () => {
             </div>
           )}
 
-        <BottomActionPill />
-      </footer>
+        <ActionPill />
+      </div>
     </div>
   );
 };

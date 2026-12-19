@@ -1,6 +1,6 @@
 import { useVision } from '../services/backend/notebook';
 import { create } from 'zustand';
-import { getLiftSpec, type LiftClassId } from '../engine/liftSpecs';
+import { doorFacingYaw, getLiftSpec, type LiftClassId } from '../engine/liftSpecs';
 import {
   ARCHETYPE_SPECS,
   personaToArchetype,
@@ -1926,7 +1926,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         playerInCabin: startsInCabin,
         playerXcm: spawnPos.x_cm,
         playerYcm: spawnPos.y_cm,
-        playerYawRad: startsInCabin ? Math.PI : 0,
+        playerYawRad: doorFacingYaw(spec, spawnPos.x_cm, spawnPos.y_cm),
         playerPitchRad: -0.04,
         snapTarget: null,
         snapQueue: [],
@@ -2146,11 +2146,16 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
       if (live) {
         if (state.snapTarget || live.awaitingPose) return;
+        const remote = isVrDeviceMode(state.deviceMode) && Boolean(state.loopHolds['vr-remote']);
         if (state.playerInCabin) {
+          if (remote) {
+            live.walk(dxCm, dyCm, spec.width_cm, spec.depth_cm, state.playerYawRad, state.playerPitchRad);
+            return;
+          }
           if (state.phase === 'mid_ride_shift' && !useVision.getState().showcase) state.snapPlayerToSpot();
           return;
         }
-        if (doorsPassable && inDoorSpan && ny >= -18 && dyCm > 0) return state.snapPlayerToSpot();
+        if (!remote && doorsPassable && inDoorSpan && ny >= -18 && dyCm > 0) return state.snapPlayerToSpot();
         set({ playerXcm: clamp(nx, -110, spec.width_cm + 110), playerYcm: clamp(ny, -170, -18) });
         return;
       }
@@ -2270,7 +2275,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     gazeMoveTo: (xCm, yCm) => {
       track('action');
       const state = get();
-      if (state.paused || state.phase === 'debrief') return;
+      if (state.paused || state.restartPending || state.snapTarget || state.phase === 'debrief') return;
       const spec = getLiftSpec(state.liftType);
 
       if (live) {
@@ -2278,20 +2283,22 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           state.snapPlayerToSpot();
           return;
         }
-        if (state.playerInCabin && state.phase === 'mid_ride_shift') {
-          state.snapPlayerToSpot();
+        if (state.playerInCabin) {
+          if (state.phase === 'mid_ride_shift' && state.guidanceFrame?.shift_assignments.some(a => a.rider_id === 'player')) {
+            state.snapPlayerToSpot();
+          } else {
+            live.moveTo(xCm, yCm, spec.width_cm, spec.depth_cm, state.playerYawRad, state.playerPitchRad);
+          }
           return;
         }
-        if (!state.playerInCabin) {
-          set({
-            snapTarget: [
-              clamp(Math.round(xCm), -110, spec.width_cm + 110),
-              clamp(Math.round(yCm), -165, -20),
-            ],
-            snapQueue: [],
-            snapIsSpot: false,
-          });
-        }
+        set({
+          snapTarget: [
+            clamp(Math.round(xCm), -110, spec.width_cm + 110),
+            clamp(Math.round(yCm), -165, -20),
+          ],
+          snapQueue: [],
+          snapIsSpot: false,
+        });
         return;
       }
 

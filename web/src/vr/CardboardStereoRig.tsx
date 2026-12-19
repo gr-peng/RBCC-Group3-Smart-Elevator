@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { doorFacingYaw, getLiftSpec } from '../engine/liftSpecs';
 import { useGameStore } from '../store/useGameStore';
 
 export interface VrOpticsConfig {
   ipdMm: number;        // 56..72 mm (default 64)
-  lensStrength: number; // -0.8..1.6 (default 0.5, 0 = flat SBS, 1.0 = Cardboard v2)
-  vrFov: number;        // 78..122 deg (default 104, controls 1:1 world scale)
+  lensStrength: number; // -0.8..1.6 (default 0.28, 0 = flat SBS)
+  vrFov: number;        // Vertical field of view, 78..128 degrees
 }
 
 interface CardboardStereoRigProps {
@@ -60,7 +61,7 @@ const DISTORT_FRAGMENT = /* glsl */ `
       gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
       return;
     }
-    float vig = mix(1.0, smoothstep(1.0, 0.90, length(uv)), uVignette);
+    float vig = mix(1.0, 1.0 - smoothstep(0.98, 1.12, length(uv)), uVignette);
     vec4 texel = texture2D(uTex, suv);
     gl_FragColor = vec4(texel.rgb * vig, 1.0);
     #include <tonemapping_fragment>
@@ -88,6 +89,8 @@ function getScreenAngleDeg(): number {
  */
 export async function requestGyroPermission(): Promise<{ granted: boolean; reason?: string }> {
   if (typeof window === 'undefined') return { granted: false, reason: 'SSR' };
+  if (!window.isSecureContext || typeof DeviceOrientationEvent === 'undefined')
+    return { granted: false, reason: 'Head tracking requires HTTPS and a motion sensor.' };
   const DOE =
     typeof DeviceOrientationEvent !== 'undefined'
       ? (DeviceOrientationEvent as unknown as {
@@ -220,16 +223,23 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
   const deviceQuatRef = useRef(new THREE.Quaternion());
   const yawOffsetRef = useRef(new THREE.Quaternion());
   const gotGyroRef = useRef(false);
-  const firstGyroRef = useRef(true);
+  const calibratedRun = useRef<number>();
   const lastRecenterNonceRef = useRef(recenterNonce);
   const poseSyncAccumRef = useRef(0);
 
   const recenterNow = () => {
     if (!gotGyroRef.current) return;
     FWD_TMP.set(0, 0, -1).applyQuaternion(deviceQuatRef.current);
-    const yaw = Math.atan2(FWD_TMP.x, FWD_TMP.z);
-    // Align straight toward -Z (facing the elevator doors from lobby)
-    yawOffsetRef.current.setFromAxisAngle(Y_AXIS, Math.PI - yaw);
+    // A phone lying flat has no stable horizontal heading. Retry once upright.
+    if (Math.hypot(FWD_TMP.x, FWD_TMP.z) < 0.02) {
+      calibratedRun.current = undefined;
+      return;
+    }
+    const s = useGameStore.getState();
+    const target = doorFacingYaw(getLiftSpec(s.liftType), s.playerXcm, s.playerYcm);
+    const heading = Math.atan2(-FWD_TMP.x, -FWD_TMP.z);
+    yawOffsetRef.current.setFromAxisAngle(Y_AXIS, target - heading);
+    calibratedRun.current = s.runNumber;
   };
 
   // Trigger recenter whenever user taps Recenter button
@@ -244,7 +254,7 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
   useEffect(() => {
     if (!gyroActive) {
       gotGyroRef.current = false;
-      firstGyroRef.current = true;
+      calibratedRun.current = undefined;
       useGameStore.getState().setGyroActive(false);
       onGyroStateChange?.(false);
       return;
@@ -280,10 +290,6 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
         gotGyroRef.current = true;
         useGameStore.getState().setGyroActive(true);
         onGyroStateChange?.(true);
-      }
-      if (firstGyroRef.current) {
-        firstGyroRef.current = false;
-        recenterNow();
       }
     };
 
@@ -394,7 +400,9 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
     const k2 = LENS_K2 * optics.lensStrength;
     distPipeline.distMat.uniforms.uK1.value = k1;
     distPipeline.distMat.uniforms.uK2.value = k2;
-    distPipeline.distMat.uniforms.uNorm.value = Math.max(1, 1 + k1 + k2);
+    // Cover more of the lens before the corner fade begins.
+    const radiusSquared = 1.16;
+    distPipeline.distMat.uniforms.uNorm.value = Math.max(1, 1 + k1 * radiusSquared + k2 * radiusSquared ** 2);
     // Keep soft circular "fish eyeball" vignette whenever lens correction is enabled
     distPipeline.distMat.uniforms.uVignette.value = Math.abs(optics.lensStrength) > 0.02 ? 1.0 : 0.0;
   }, [optics.lensStrength, distPipeline]);
@@ -402,6 +410,9 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
   useFrame((_, dt) => {
     // 1. Apply recentered gyroscope quaternion when live sensor data is arriving
     if (gyroActive && gotGyroRef.current) {
+      // A replay can reuse the same scenario and the same sensor sample.
+      // Calibrate once per new spawn, before walking, gaze and stereo rendering.
+      if (calibratedRun.current !== useGameStore.getState().runNumber) recenterNow();
       camera.quaternion.multiplyQuaternions(yawOffsetRef.current, deviceQuatRef.current);
 
       // Sync exact head yaw & pitch back into game store at ~10 Hz for `/admin` spectator
@@ -413,7 +424,7 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
         st.setPlayerPose(st.playerXcm, st.playerYcm, EULER_SYNC.y, EULER_SYNC.x);
       }
     }
-  });
+  }, -1); // Set head direction before CameraRig computes this frame's walking vector.
 
   if (!stereoActive) return null;
   return (

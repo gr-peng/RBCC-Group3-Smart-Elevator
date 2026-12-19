@@ -16,22 +16,26 @@ import {
 } from '../vr/CardboardStereoRig';
 import { GazeReticle, type GazeState } from '../vr/GazeReticle';
 import { goFullscreenSync, MobileEntryOverlay, type VrLaunchMode } from '../ui/MobileEntryOverlay';
+import { useLaptopInput } from '../vr/useLaptopInput';
+import { rides, useVrRides } from '../vr/useVrRides';
+import { direction, listenRemote, PhoneInput, readBindings, type Bindings, type Command } from '../vr/shinecon';
+import { useNextAction } from '../ui/useNextAction';
 import { TouchControls } from '../ui/TouchControls';
 import { DebriefModal } from '../ui/DebriefModal';
 import { SpotConfirmFlash } from '../ui/SpotConfirmFlash';
 import { usePlayerFleetSync } from '../services/sync/usePlayerFleetSync';
 
 function loadSavedOptics(): VrOpticsConfig {
-  const defaults: VrOpticsConfig = { ipdMm: 64, lensStrength: 0.5, vrFov: 104 };
+  const defaults: VrOpticsConfig = { ipdMm: 64, lensStrength: 0.28, vrFov: 116 };
   if (typeof window === 'undefined') return defaults;
   try {
     const lens = parseFloat(window.localStorage.getItem('sm.vr.lens') ?? '');
     const fov = parseFloat(window.localStorage.getItem('sm.vr.fov') ?? '');
     const ipd = parseFloat(window.localStorage.getItem('sm.vr.ipd') ?? '');
     return {
-      lensStrength: !Number.isNaN(lens) ? lens : defaults.lensStrength,
-      vrFov: !Number.isNaN(fov) ? fov : defaults.vrFov,
-      ipdMm: !Number.isNaN(ipd) ? ipd : defaults.ipdMm,
+      lensStrength: Number.isFinite(lens) ? Math.max(-0.8, Math.min(1.6, lens)) : defaults.lensStrength,
+      vrFov: Number.isFinite(fov) ? Math.max(78, Math.min(128, fov)) : defaults.vrFov,
+      ipdMm: Number.isFinite(ipd) ? Math.max(56, Math.min(72, ipd)) : defaults.ipdMm,
     };
   } catch {
     return defaults;
@@ -49,6 +53,38 @@ export const VrGamePage: React.FC = () => {
   const [muted, setMuted] = useState(soundEngine.muted);
   const [gaze, setGaze] = useState<GazeState>({ targetLabel: null, progress: 0 });
   const touchMoveRef = useRef({ x: 0, y: 0 });
+  const remoteMoveRef = useRef({ x: 0, y: 0 });
+  const laptopMoveRef = useRef({ x: 0, y: 0 });
+  const [stickLabel, setStickLabel] = useState('');
+  const [bindings, setBindings] = useState<Bindings>(readBindings);
+  const [remoteEnabled, setRemoteEnabled] = useState(false);
+  const [iphone] = useState(() => new URLSearchParams(location.search).get('iphone') === '1');
+  const [phoneInput, setPhoneInput] = useState(() => new PhoneInput());
+  const manual = remoteEnabled && launchedMode === 'stereo';
+  const {view, index: rideIndex, nextIndex, side, confirm, choosing, gazeBlocked, gazeTriggered} =
+    useVrRides(manual, showStereoHud);
+  const vrGazeActive = launchedMode === 'stereo' || launchedMode === 'webxr';
+  const pauseGaze = () => showStereoHud || (manual && (gazeBlocked() ||
+    Math.hypot(remoteMoveRef.current.x, remoteMoveRef.current.y) > 0.05));
+  const next = useNextAction('touch');
+  const runCommand = useCallback((command?: Command) => {
+    const s = useGameStore.getState();
+    if (command === 'next') confirm();
+    if (command === 'guide') s.setGuidanceEnabled(!s.guidanceEnabled);
+    if (command === 'center' && !iphone) {
+      if (!s.gyroActive) s.rotatePlayerLook(-s.playerYawRad, -s.playerPitchRad);
+      setRecenterNonce((n) => n + 1);
+    }
+  }, [iphone, confirm]);
+  const laptop = useLaptopInput(!launchedMode, manual && !showStereoHud,
+    iphone ? laptopMoveRef : remoteMoveRef, runCommand, setRemoteEnabled);
+  const viaLaptop = Boolean(laptop);
+  const phone = iphone ? phoneInput : undefined;
+  const direct = Boolean(phone && manual);
+  const lost = !phone && manual && laptop && laptop.status !== 'linked';
+  const confirmLabel = phone ? 'Flick left or right' : 'Trigger';
+  const stereoLabel = lost ? 'Laptop link lost · reconnecting' :
+    manual && next.actionable ? `${confirmLabel} · ${next.title}` : null;
   const xrStore = useMemo(() => createXRStore(), []);
   useElevatorAudio();
 
@@ -76,10 +112,11 @@ export const VrGamePage: React.FC = () => {
   const scenarioSubtitle = useGameStore((s) => s.scenario.vlm_tags?.[0]?.quiet_lobby_cue);
   const externalLobbyState = useGameStore((s) => s.externalLobbyState);
   const activeBypassEvent = useGameStore((s) => s.activeBypassEvent);
-  const playerInCabin = useGameStore((s) => s.playerInCabin);
-  const cabinShaftYOffsetM = useGameStore((s) => s.cabinShaftYOffsetM);
-  const transomCarFloor = useGameStore((s) => s.transomCarFloor);
-  const animateShaftPassby = useGameStore((s) => Boolean(s.scenario.animate_shaft_passby));
+  const playerInCabin = useGameStore(s => s.playerInCabin);
+  const cabinShaftYOffsetM = useGameStore(s => s.cabinShaftYOffsetM);
+  const transomCarFloor = useGameStore(s => s.transomCarFloor);
+  const animateShaftPassby = useGameStore(s => Boolean(s.scenario.animate_shaft_passby));
+  const gazeMoveTo = useGameStore(s => s.gazeMoveTo);
   const spaceScore = useGameStore((s) => s.spaceScore);
   const debrief = useGameStore((s) => s.debrief);
   const debriefAutoRestartSec = useGameStore((s) => s.debriefAutoRestartSec);
@@ -91,7 +128,6 @@ export const VrGamePage: React.FC = () => {
   const pressInteriorFloor = useGameStore((s) => s.pressInteriorFloor);
   const pressDoorControl = useGameStore((s) => s.pressDoorControl);
   const snapPlayerToSpot = useGameStore((s) => s.snapPlayerToSpot);
-  const gazeMoveTo = useGameStore((s) => s.gazeMoveTo);
   const setCameraMode = useGameStore((s) => s.setCameraMode);
   const setGyroActive = useGameStore((s) => s.setGyroActive);
   const holdLoop = useGameStore((s) => s.holdLoop);
@@ -115,14 +151,59 @@ export const VrGamePage: React.FC = () => {
     return undefined;
   }, [launchedMode, holdLoop, releaseLoop]);
 
+  // The controller and gaze share the same ride. Keep idle assist and automatic
+  // departure off while the player controls each action.
+  useEffect(() => {
+    if (!manual) return;
+    holdLoop('vr-remote', Infinity);
+    const laptopStick = new PhoneInput();
+    laptopStick.onSide = side;
+    if (phone) phone.onSide = side;
+    const stop = (viaLaptop && !phone) || (phone && showStereoHud) ? null : listenRemote(bindings, false,
+      (_, cmd) => runCommand(cmd),
+      (motion) => {
+        if (phone && viaLaptop && !motion.y) {
+          motion = laptopStick.motion(laptopMoveRef.current, () => runCommand('next'));
+        }
+        if (choosing()) motion = {x:0, y:0};
+        if (phone && direction(motion) !== direction(remoteMoveRef.current)) setStickLabel(direction(motion));
+        remoteMoveRef.current = motion;
+      },
+      phone, true,
+    );
+    return () => {
+      stop?.();
+      if (phone) {
+        phone.onSide = undefined;
+        phone.reset();
+      }
+      setStickLabel('');
+      remoteMoveRef.current = { x: 0, y: 0 };
+      releaseLoop('vr-remote');
+    };
+  }, [manual, bindings, viaLaptop, phone, showStereoHud, runCommand, holdLoop, releaseLoop, side, choosing]);
+
+  // Every point on the main view belongs to the trigger. Settings require
+  // two actual touches so a click in the corner cannot steal a ride action.
+  useEffect(() => {
+    if (!phone || (launchedMode && !manual)) return;
+    function settings(e: TouchEvent) {
+      if (e.touches.length !== 2) return;
+      e.preventDefault();
+      setShowStereoHud(v => !v);
+    }
+    window.addEventListener('touchstart', settings, {capture:true, passive:false});
+    return () => window.removeEventListener('touchstart', settings, true);
+  }, [phone, launchedMode, manual]);
+
   const updateOptics = useCallback((patch: Partial<VrOpticsConfig>) => {
     setOptics((prev) => {
       const next: VrOpticsConfig = {
         lensStrength: Math.max(
           -0.8,
-          Math.min(1.6, Math.round((patch.lensStrength ?? prev.lensStrength) * 10) / 10),
+          Math.min(1.6, Math.round((patch.lensStrength ?? prev.lensStrength) * 100) / 100),
         ),
-        vrFov: Math.max(78, Math.min(122, patch.vrFov ?? prev.vrFov)),
+        vrFov: Math.max(78, Math.min(128, patch.vrFov ?? prev.vrFov)),
         ipdMm: Math.max(56, Math.min(72, patch.ipdMm ?? prev.ipdMm)),
       };
       try {
@@ -144,13 +225,13 @@ export const VrGamePage: React.FC = () => {
     setLaunchedMode(mode);
     setShowStereoHud(false);
     setRecenterNonce((n) => n + 1);
-    if (!gyroGranted) {
+    if (!gyroGranted && (window.isSecureContext || mode !== 'stereo')) {
       useGameStore
         .getState()
         .showToast(
           window.isSecureContext
             ? 'Gyroscope blocked — tap ENABLE GYRO or drag to look'
-            : 'Phone gyroscope requires HTTPS (https://<LAN-IP>:5173/vr)',
+            : 'Head tracking requires a trusted HTTPS connection.',
           5000,
         );
     }
@@ -162,13 +243,14 @@ export const VrGamePage: React.FC = () => {
   };
 
   const switchTouchToStereo = () => {
-    // Keep iOS Safari ordering: synchronous fullscreen before DeviceOrientationEvent.requestPermission()
-    goFullscreenSync();
     if (gyroEnabled) {
+      goFullscreenSync();
       handleLaunch('stereo', true);
       return;
     }
-    requestGyroPermission().then((res) => handleLaunch('stereo', res.granted));
+    const permission = requestGyroPermission();
+    goFullscreenSync();
+    permission.then((res) => handleLaunch('stereo', res.granted));
   };
 
   const handleEnableGyroClick = () => {
@@ -209,6 +291,7 @@ export const VrGamePage: React.FC = () => {
     <div className="relative h-full w-full overflow-hidden bg-black">
       {/* Mobile VR performance guardrail: clamp dpr to [1, 1.25] & disable preserveDrawingBuffer */}
       <Canvas
+        data-remote-scene=""
         dpr={[1, 1.25]}
         camera={{ fov: 72, near: 0.08, far: 50 }}
         gl={{
@@ -247,7 +330,7 @@ export const VrGamePage: React.FC = () => {
             transomCarFloor={transomCarFloor ?? currentFloor}
             playerInCabin={playerInCabin}
             einkPassByMode={animateShaftPassby}
-            vrGazeActive={launchedMode === 'stereo' || launchedMode === 'webxr'}
+            vrGazeActive={vrGazeActive}
             onSelectHallRequest={selectHallRequest}
             onPressHallCall={handlePressHallCall}
             onPressInteriorFloor={pressInteriorFloor}
@@ -255,6 +338,8 @@ export const VrGamePage: React.FC = () => {
             onClickSpot={snapPlayerToSpot}
           />
           <CameraRig
+            inputEnabled={Boolean(launchedMode)}
+            remoteMoveRef={manual ? remoteMoveRef : undefined}
             touchMoveRef={touchMoveRef}
             gyroEnabled={gyroEnabled && receivingGyro}
             capturePreviewActive={adminWatching}
@@ -268,7 +353,9 @@ export const VrGamePage: React.FC = () => {
             onGyroStateChange={setReceivingGyro}
           />
           <GazeReticle
-            enabled={launchedMode === 'stereo' || launchedMode === 'webxr'}
+            enabled={vrGazeActive}
+            isBlocked={pauseGaze}
+            onTrigger={gazeTriggered}
             dwellSeconds={0.95}
             liftType={liftType}
             onFloorMove={gazeMoveTo}
@@ -276,9 +363,26 @@ export const VrGamePage: React.FC = () => {
           />
         </XR>
       </Canvas>
+      {manual && (!viaLaptop || phone) && !(phone && showStereoHud) && (
+        <button type="button" data-remote-scene="" aria-label="Confirm ride action"
+          className="fixed inset-0 z-10 h-full w-full touch-none bg-transparent outline-none"
+          style={{ WebkitTapHighlightColor:'transparent', cursor: 'none' }} />
+      )}
+      {direct && showStereoHud && <div className="fixed inset-0 z-10 bg-black/20" />}
 
       {!launchedMode && (
         <MobileEntryOverlay
+          phone={phone}
+          advanced={showStereoHud}
+          onReturn={() => { setPhoneInput(new PhoneInput()); setShowStereoHud(false); }}
+          laptop={laptop}
+          remote={{
+            enabled: remoteEnabled, bindings,
+            onChange: (enabled, updated) => {
+              setRemoteEnabled(enabled);
+              setBindings(updated);
+            },
+          }}
           optics={optics}
           onChangeOptics={updateOptics}
           onLaunch={handleLaunch}
@@ -289,77 +393,88 @@ export const VrGamePage: React.FC = () => {
       {launchedMode === 'stereo' && (
         <>
           <div className="pointer-events-none fixed inset-y-0 left-1/2 z-30 w-[2px] -translate-x-1/2 bg-white/10" />
-
-          {/* Gaze target label + dwell progress bar mirrored subtly at bottom of both eye halves */}
-          {gaze.targetLabel && phase !== 'debrief' && (
-            <div className="pointer-events-none fixed inset-x-0 bottom-14 z-30 grid grid-cols-2">
-              {[0, 1].map((eye) => (
-                <div key={eye} className="flex justify-center">
-                  <div className="overflow-hidden border border-black bg-slatefloor/90 px-2.5 py-1 font-mono text-[10px] font-bold text-signal">
-                    <div>{gaze.targetLabel}</div>
-                    <div className="mt-0.5 h-[2px] w-full bg-white/15">
-                      <div
-                        className="h-full bg-signal transition-[width] duration-75"
-                        style={{ width: `${Math.round(gaze.progress * 100)}%` }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Mirrored compact Bypass / JEV Verdict Card for Stereo VR */}
-          {activeBypassEvent && phase !== 'debrief' && (
-            <div className="pointer-events-none fixed inset-x-0 top-10 z-30 grid grid-cols-2">
-              {[0, 1].map((eye) => (
-                <div key={eye} className="flex justify-center px-3">
-                  <div className="sm-surface-dark border-signal px-2.5 py-1 text-center">
-                    <div className="font-mono text-[10px] font-bold text-signal">
-                      {activeBypassEvent.headline}
-                    </div>
-                    {activeBypassEvent.jevDecision && (
-                      <div className="font-mono text-[9px] text-concrete/80">
-                        Occ {activeBypassEvent.jevDecision.occupancyPct}% ·{' '}
-                        {activeBypassEvent.jevDecision.trafficLevel.toUpperCase()} · JEV{' '}
-                        {activeBypassEvent.jevDecision.recommendation.toUpperCase()}
+          {!showStereoHud && (
+            <div className="pointer-events-none fixed inset-0 z-30 grid grid-cols-2 items-center text-center text-concrete">
+              {[0, 1].map(eye => (
+                <div key={eye} data-eye={eye} className="relative mx-auto flex w-[80%] max-w-[300px] flex-col items-center gap-1.5">
+                  {view.choice !== null ? (
+                    <div data-ride-choice={view.choice} className="w-full border border-signal bg-slatefloor/95 px-3 py-3">
+                      <div className="font-mono text-[10px] font-bold tracking-widest text-signal">
+                        CHOOSE RIDE · {String(view.choice + 1).padStart(2,'0')} / {rides.length}
                       </div>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Dual-eye mirrored Stereo Debrief Card so goggles users see score cleanly & auto-loop hands-free */}
-          {phase === 'debrief' && (
-            <div className="pointer-events-none fixed inset-0 z-30 grid grid-cols-2 items-center">
-              {[0, 1].map((eye) => (
-                <div key={eye} className="flex justify-center px-3">
-                  <div className="sm-surface-dark w-full max-w-[230px] border-signal p-3 text-center">
-                    <div className="font-mono text-[9px] font-bold text-signal">
-                      ARRIVED FLOOR 01
-                    </div>
-                    <div className="mt-1 font-mono text-3xl font-bold leading-none text-signal tabular-nums">
-                      {spaceScore}
-                    </div>
-                    <div className="mt-1 text-[11px] font-bold leading-snug text-concrete">
-                      {debrief?.headline ?? scenarioDef.takeaway}
-                    </div>
-                    {autoLoopEnabled && (
-                      <div className="mt-2 font-mono text-[10px] text-concrete/70 tabular-nums">
-                        Next ride in {Math.max(1, Math.ceil(debriefAutoRestartSec))}s…
+                      <div className="my-2 flex items-center justify-between gap-2 text-base font-bold leading-tight">
+                        <span className="text-signal">←</span>
+                        <span>{rides[view.choice].shortName}</span>
+                        <span className="text-signal">→</span>
                       </div>
-                    )}
-                  </div>
+                      <div className="text-[11px] leading-snug">{rides[view.choice].hook}</div>
+                      <div className="mt-3 border-t border-white/20 pt-2 text-xs font-bold text-signal">
+                        {view.held ? 'Release to select' : 'Starts in ' + view.seconds + 's'}
+                      </div>
+                      <div className="mt-0.5 text-[10px]">Flick left or right to browse</div>
+                    </div>
+                  ) : view.held && view.progress > 0.09 ? (
+                    <div data-ride-hold="" className="w-full max-w-[216px] border border-signal bg-slatefloor/95 px-3 py-2">
+                      <div className="text-xs font-bold text-signal">
+                        {view.held < 0 ? '←' : '→'} Hold to choose a ride
+                      </div>
+                      <div className="my-1.5 h-1 bg-white/20">
+                        <div className="h-full bg-signal" style={{width: (view.progress * 100) + '%'}} />
+                      </div>
+                      <div className="font-mono text-[10px]">{(view.progress * 5).toFixed(1)} / 5 s</div>
+                    </div>
+                  ) : phase === 'debrief' ? (
+                    <div data-ride-end="" className="w-full max-w-[250px] border border-signal bg-slatefloor/95 p-3">
+                      <div className="font-mono text-[10px] font-bold tracking-wider text-signal">
+                        RIDE {String(rideIndex+1).padStart(2,'0')} COMPLETE
+                      </div>
+                      <div className="my-1 text-3xl font-bold leading-none text-signal tabular-nums">{spaceScore}</div>
+                      <div className="text-[11px] font-bold leading-snug">{debrief?.headline ?? scenarioDef.takeaway}</div>
+                      {manual ? (
+                        <div className="mt-2 border-t border-white/20 pt-2">
+                          <div className="text-xs font-bold text-signal">Next in {view.seconds || 10}s · {rides[nextIndex].shortName}</div>
+                          <div className="mt-1 text-[10px]">{phone ? 'Flick to start · Hold left or right 5s to choose' : 'Trigger to start'}</div>
+                        </div>
+                      ) : autoLoopEnabled && <div className="mt-2 text-xs">Next ride in {Math.max(1,Math.ceil(debriefAutoRestartSec))}s</div>}
+                    </div>
+                  ) : (
+                    <div className={`flex w-full flex-col items-center gap-1.5 ${(receivingGyro || gaze.targetLabel || !manual) ? 'absolute top-full mt-5' : ''}`}>
+                      {gaze.targetLabel && (
+                        <div data-gaze-target="" className="min-w-[128px] border border-signal bg-slatefloor/90 px-2 py-1 text-[11px] font-bold text-signal">
+                          {gaze.targetLabel}
+                          <div className="mt-1 h-0.5 bg-white/25">
+                            <div className="h-full bg-signal" style={{width:(gaze.progress*100)+'%'}} />
+                          </div>
+                        </div>
+                      )}
+                      {activeBypassEvent && (
+                        <div className="border border-signal bg-slatefloor/90 px-2 py-1 text-[11px] font-bold text-signal">
+                          {activeBypassEvent.headline}
+                          {activeBypassEvent.jevDecision && <div className="text-[10px] text-concrete">
+                            Occupancy {activeBypassEvent.jevDecision.occupancyPct}% · {activeBypassEvent.jevDecision.recommendation.toUpperCase()}
+                          </div>}
+                        </div>
+                      )}
+                      {stereoLabel && (
+                        <div data-ride-prompt="" className="border border-black bg-slatefloor/90 px-2.5 py-1 font-mono text-[11px] font-bold leading-tight text-signal">
+                          {stereoLabel}
+                        </div>
+                      )}
+                      {direct && stickLabel && <span className="bg-black/75 px-2 py-0.5 text-[11px]">{stickLabel}</span>}
+                      {direct && (laptop && laptop.status !== 'linked' || !receivingGyro) &&
+                        <span className="bg-black/70 px-2 py-0.5 text-[10px]">
+                          {laptop && laptop.status !== 'linked' ? 'Keyboard disconnected' : !window.isSecureContext ? 'Head tracking needs HTTPS' : gyroEnabled ? 'Waiting for motion' : 'Two-finger tap to enable motion'}
+                        </span>}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
           )}
 
           {/* Tiny Corner Sliders Toggle + Optional One-Tap ENABLE GYRO Pill */}
-          <div className="fixed right-2 top-2 z-40 flex flex-wrap items-center justify-end gap-1">
-            {!receivingGyro && (
+          {(!direct || showStereoHud) && <div className="fixed right-2 top-2 z-40 flex flex-wrap items-center justify-end gap-1">
+            {window.isSecureContext && !receivingGyro && (
               <button
                 type="button"
                 onClick={handleEnableGyroClick}
@@ -372,6 +487,12 @@ export const VrGamePage: React.FC = () => {
             )}
             {showStereoHud && (
               <>
+                {manual && !direct && (
+                  <button type="button" onClick={() => setRemoteEnabled(false)}
+                    className="sm-btn border border-ink bg-signal px-2 py-1 font-mono text-[10px] font-bold text-ink">
+                    GAZE ONLY
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -410,6 +531,7 @@ export const VrGamePage: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setLaunchedMode(null);
+                    setPhoneInput(new PhoneInput());
                     setGyroEnabled(false);
                     setShowStereoHud(false);
                     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -436,7 +558,7 @@ export const VrGamePage: React.FC = () => {
             >
               <Sliders className="h-3.5 w-3.5" />
             </button>
-          </div>
+          </div>}
 
           {/* Collapsible Live Cardboard Lens & World-Scale Nudge Bar */}
           {showStereoHud && (
@@ -467,7 +589,7 @@ export const VrGamePage: React.FC = () => {
                   onClick={() => updateOptics({ vrFov: optics.vrFov + 4 })}
                   className="px-2 py-1 hover:bg-signal hover:text-ink"
                 >
-                  Size −
+                  FOV +
                 </button>
                 <span className="border-x border-white/15 px-2 py-1 text-signal">
                   {optics.vrFov}°
@@ -477,7 +599,7 @@ export const VrGamePage: React.FC = () => {
                   onClick={() => updateOptics({ vrFov: optics.vrFov - 4 })}
                   className="px-2 py-1 hover:bg-signal hover:text-ink"
                 >
-                  Size +
+                  FOV −
                 </button>
               </div>
 
@@ -532,26 +654,29 @@ export const VrGamePage: React.FC = () => {
               setGyroEnabled(false);
             }}
           />
-          <div className="pointer-events-none fixed inset-x-0 top-14 z-30 flex justify-center">
-            <SpotConfirmFlash variant="compact" />
-          </div>
         </>
       )}
 
-      {operatorToast && launchedMode && (
-        <div className="pointer-events-none fixed inset-x-0 top-12 z-40 flex justify-center px-4">
-          <div className="sm-surface-dark border-signal px-3 py-1.5 font-mono text-xs text-signal">
-            {operatorToast.message}
-          </div>
-        </div>
-      )}
-
-      {launchedMode === 'touch' && activeBypassEvent && (
-        <div className="pointer-events-none fixed inset-x-0 top-20 z-30 flex justify-center px-4">
-          <div className="sm-surface-dark border-signal px-3 py-1.5 text-center font-mono text-[11px]">
-            <div className="font-bold text-signal">{activeBypassEvent.headline}</div>
-            <div className="text-[10px] text-concrete/80">{activeBypassEvent.detail}</div>
-          </div>
+      {launchedMode && launchedMode !== 'stereo' && phase !== 'debrief' && (
+        <div className="pointer-events-none fixed inset-x-0 top-1/2 z-40 flex -translate-y-1/2 flex-col items-center gap-2 px-4 text-center">
+          {launchedMode === 'touch' && <SpotConfirmFlash variant="compact" />}
+          {operatorToast && (
+            <div className="sm-surface-dark border-signal px-3 py-1.5 font-mono text-xs text-signal">
+              {operatorToast.message}
+            </div>
+          )}
+          {launchedMode === 'touch' && activeBypassEvent && (
+            <div className="sm-surface-dark border-signal px-3 py-1.5 font-mono text-[11px]">
+              <div className="font-bold text-signal">{activeBypassEvent.headline}</div>
+              <div className="text-[10px] text-concrete/80">{activeBypassEvent.detail}</div>
+            </div>
+          )}
+          {launchedMode === 'touch' && !next.actionable && !activeBypassEvent && (
+            <div className="sm-surface-dark px-3.5 py-2 text-xs font-bold">
+              {next.title}
+              {next.detail && <div className="font-normal text-concrete/70">{next.detail}</div>}
+            </div>
+          )}
         </div>
       )}
 

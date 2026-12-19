@@ -36,7 +36,7 @@ export const SpotConfirmFlash: React.FC<SpotConfirmFlashProps> = ({ variant = 'f
   }
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-[58%] z-30 flex justify-center" role="status" aria-live="polite">
+    <div className="pointer-events-none flex justify-center" role="status" aria-live="polite">
       <div key={shown} className="relative flex flex-col items-center">
         <span
           className="sm-anim-ring absolute h-24 w-24 rounded-full border-[3px] border-signal"

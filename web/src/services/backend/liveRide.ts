@@ -102,6 +102,10 @@ export function liveAction(client: LiveWebSocketAdapter, s: Game, set: (p: Parti
     if (floor < 1 || floor >= f.floor) return s.showToast('Choose a lower floor');
     set({ targetFloor: floor, pressedFloors: [floor], autoBoardHeld: false });
     if (f.phase === 'select_floor') {
+      if (client.walking) {
+        client.pendingFloor = floor;
+        return;
+      }
       sendPose(client, s, [s.playerXcm, s.playerYcm], floor);
       return;
     }

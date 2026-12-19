@@ -13,6 +13,15 @@ let prevA = false;
 let prevB = false;
 let snapCooldown = 0;
 
+/** Some phone browsers block Gamepad access even when mouse/keyboard input works. */
+export function connectedPad(): Gamepad | null {
+  try {
+    return Array.from(navigator.getGamepads?.() ?? []).find((p) => p?.connected) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Tier-1 Bluetooth VR Controller / Gamepad polling (`navigator.getGamepads()`).
  * Handles generic ¥25 mini VR Bluetooth joysticks, Xbox/PS gamepads, and Quest/Pico controllers.
@@ -20,27 +29,7 @@ let snapCooldown = 0;
 export function pollBluetoothGamepad(dt: number): GamepadInputSnapshot {
   if (snapCooldown > 0) snapCooldown = Math.max(0, snapCooldown - dt);
 
-  if (typeof navigator === 'undefined' || !navigator.getGamepads) {
-    return {
-      connected: false,
-      controllerName: '',
-      moveForward: 0,
-      moveStrafe: 0,
-      snapTurnRad: 0,
-      buttonAPressed: false,
-      buttonBPressed: false,
-    };
-  }
-
-  const pads = navigator.getGamepads();
-  let pad: Gamepad | null = null;
-  for (let i = 0; i < pads.length; i++) {
-    if (pads[i] && pads[i]!.connected) {
-      pad = pads[i];
-      break;
-    }
-  }
-
+  const pad = connectedPad();
   if (!pad) {
     prevA = false;
     prevB = false;
