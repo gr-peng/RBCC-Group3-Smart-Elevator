@@ -11,7 +11,7 @@ import re
 import time
 from typing import Literal
 from PIL import Image, ImageChops
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 from config import MODEL
 from schemas import Strict
 from scenarios import scenario
@@ -19,10 +19,25 @@ from scenarios import scenario
 log = logging.getLogger("space.ai")
 
 
-class Item(Strict):
-    item: Literal["model","suitcase","stroller","cart","unknown"]
-    bbox_2d: list[int] | None = Field(default=None, min_length=4, max_length=4)
+class Item(BaseModel):
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
+    item: str = Field(min_length=1, max_length=64)
+    bbox_2d: list[float] | None = Field(default=None, min_length=4, max_length=4)
+    box_2d: list[float] | None = Field(default=None, min_length=4, max_length=4)
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+def _normalize_prop_item(raw: str) -> str:
+    text = raw.strip().lower()
+    if any(k in text for k in ("model", "architectural", "scale", "miniature", "building", "fragile", "maquette", "diorama")):
+        return "model"
+    if any(k in text for k in ("suitcase", "luggage", "bag", "baggage", "carry-on")):
+        return "suitcase"
+    if any(k in text for k in ("stroller", "pram", "buggy", "baby")):
+        return "stroller"
+    if any(k in text for k in ("cart", "trolley", "service", "utility")):
+        return "cart"
+    return "unknown"
 
 
 class Caption(Strict):
@@ -89,9 +104,14 @@ class LocalQwen:
                 return None,"timeout"
             result = done.pop().result()
             fence = re.fullmatch(r"```(?:json)?\s*(\{.*\})\s*```", result, re.I | re.S)
-            payload = fence.group(1) if fence else result
+            if fence:
+                payload = fence.group(1)
+            else:
+                obj_match = re.search(r"\{.*\}", result, re.S)
+                payload = obj_match.group(0) if obj_match else result
             return schema.model_validate_json(payload),None
-        except (ValueError,TypeError):
+        except (ValueError,TypeError) as exc:
+            log.warning("Qwen invalid_output (%s): %r", type(exc).__name__, locals().get("result", "")[:350])
             return None,"invalid_output"
         except Exception as exc:
             if self.state != "ready":
@@ -183,21 +203,21 @@ async def triage(req):
     if image:
         result,reason = await qwen.ask(Item,
             'Locate and classify the main game prop in this image. '
-            'Allowed item values: model (fragile scale model), suitcase, stroller, cart, or unknown. '
+            'Allowed item values: model (fragile architectural scale model), suitcase, stroller, cart, or unknown. '
             'Measure the prop tight bounding box in normalized 0-1000 coordinates [x1, y1, x2, y2] '
             'and your honest confidence score in [0, 1]. '
             'Respond with JSON only containing keys "item", "bbox_2d", and "confidence". '
-            f'Estimated real-world dimensions: {req.width_cm} by {req.height_cm} cm.', image, 1.15)
+            f'Estimated real-world dimensions: {req.width_cm} by {req.height_cm} cm.', image, 1.15, max_new_tokens=128)
     else:
         result,reason = None,"no_sprite"
     latency_ms = int(round((time.monotonic() - t0) * 1000))
-    key = result.item if result else req.item
+    key = _normalize_prop_item(result.item) if result else req.item
     label,kind,extra,zone = ITEMS[key]
     if req.item=="model" and key!="model":
         label,kind,extra,zone = ITEMS["model"]
         reason = "declared_fragile"
 
-    qwen_bbox = _valid_bbox(result.bbox_2d) if result else None
+    qwen_bbox = _valid_bbox(result.bbox_2d or result.box_2d) if result else None
     if qwen_bbox is not None:
         bbox_2d = qwen_bbox
         bbox_source = "qwen"
@@ -249,17 +269,39 @@ CATEGORY_CLEARANCE_CM = {
 }
 
 
-class DetectedObject(Strict):
-    label: str = Field(min_length=1, max_length=48)
-    category: Literal["person", "elderly", "wheelchair", "stroller", "luggage", "model", "cart", "unknown"] = "unknown"
-    bbox_2d: list[int] = Field(min_length=4, max_length=4)
+def _normalize_category(raw_cat: str, raw_label: str) -> str:
+    text = f"{raw_cat} {raw_label}".lower()
+    if any(k in text for k in ("wheelchair", "mobility")):
+        return "wheelchair"
+    if any(k in text for k in ("stroller", "pram", "buggy")):
+        return "stroller"
+    if any(k in text for k in ("cart", "trolley")):
+        return "cart"
+    if any(k in text for k in ("model", "fragile", "architectural", "sculpture")):
+        return "model"
+    if any(k in text for k in ("suitcase", "luggage", "bag", "baggage", "backpack")):
+        return "luggage"
+    if any(k in text for k in ("elderly", "senior", "cane", "walker")):
+        return "elderly"
+    if any(k in text for k in ("person", "passenger", "human", "man", "woman", "commuter", "adult", "child", "rider", "avatar", "figure", "people")):
+        return "person"
+    return "unknown"
+
+
+class DetectedObject(BaseModel):
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
+    label: str = Field(default="Object", min_length=1, max_length=64)
+    category: str = Field(default="unknown", min_length=1, max_length=40)
+    bbox_2d: list[float] | None = Field(default=None, min_length=4, max_length=4)
+    box_2d: list[float] | None = Field(default=None, min_length=4, max_length=4)
     confidence: float = Field(default=0.85, ge=0.0, le=1.0)
 
 
-class CabinDetectionResult(Strict):
+class CabinDetectionResult(BaseModel):
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
     objects: list[DetectedObject] = Field(default_factory=list, max_length=16)
     doorway_clear: bool | None = None
-    summary: str | None = Field(default=None, max_length=180)
+    summary: str | None = Field(default=None, max_length=240)
 
 
 RECENT_CABIN_SCANS = deque(maxlen=10)
@@ -296,12 +338,13 @@ async def detect_cabin(req):
     if image is None:
         raise ValueError("Missing cabin image")
     prompt = (
-        "You are an overhead ceiling camera inside a smart elevator looking straight down at the cabin floor. "
-        "Detect every visible passenger, wheelchair, baby stroller, suitcase/luggage, fragile scale model, or cart. "
+        "This is a 3D-rendered overhead ceiling CCTV view inside a smart elevator cabin. "
+        "Detect EVERY visible 3D human passenger/avatar, elderly rider, wheelchair, baby stroller, "
+        "suitcase/luggage, fragile scale model, or cart standing inside the cabin or right at the doorway. "
         "Return JSON only with keys: "
-        '"objects" (array of objects each with "label", "category" from '
+        '"objects" (array where each item has "label", "category" from '
         '["person","elderly","wheelchair","stroller","luggage","model","cart","unknown"], '
-        '"bbox_2d" as normalized 0-1000 [x1,y1,x2,y2] tight around that object in the image, '
+        '"bbox_2d" as normalized 0-1000 [x1,y1,x2,y2] tight around that visible figure/object, '
         'and "confidence" in 0-1), '
         '"doorway_clear" (boolean), and "summary" (short one-sentence description). '
         f"Cabin class: {req.lift_type}, Floor: {req.floor}."
@@ -310,23 +353,24 @@ async def detect_cabin(req):
         CabinDetectionResult,
         prompt,
         image,
-        seconds=15.0,
-        max_new_tokens=320,
+        seconds=25.0,
+        max_new_tokens=480,
     )
     latency_ms = int(round((time.monotonic() - t0) * 1000))
 
     objects = []
     if result is not None:
         for obj in result.objects:
-            bbox = _valid_object_bbox(obj.bbox_2d)
+            bbox = _valid_object_bbox(obj.bbox_2d if obj.bbox_2d is not None else obj.box_2d)
             if bbox is None:
                 continue
+            norm_cat = _normalize_category(obj.category, obj.label)
             objects.append(dict(
                 label=obj.label.strip()[:48],
-                category=obj.category,
+                category=norm_cat,
                 bbox_2d=bbox,
                 confidence=round(float(obj.confidence), 3),
-                extra_clearance_cm=CATEGORY_CLEARANCE_CM.get(obj.category, 10),
+                extra_clearance_cm=CATEGORY_CLEARANCE_CM.get(norm_cat, 10),
             ))
 
     ts_ms = int(time.time() * 1000)
