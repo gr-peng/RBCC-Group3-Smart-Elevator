@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
+import type { LinkStatus } from '../vr/controllerLink';
+import { ShineconSetup, type RemoteSetupProps } from './ShineconSetup';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
   ChevronDown,
-  Gamepad2,
   Glasses,
   SlidersHorizontal,
   Smartphone,
@@ -18,6 +19,8 @@ import { LIFT_LABEL, PERSONA_EYE, PERSONA_LABEL, PERSONA_ORDER } from './copy';
 export type VrLaunchMode = 'stereo' | 'webxr' | 'touch';
 
 interface MobileEntryOverlayProps {
+  remote: RemoteSetupProps;
+  laptop: { status: LinkStatus; disconnect: () => void } | null;
   optics: VrOpticsConfig;
   onChangeOptics: (next: Partial<VrOpticsConfig>) => void;
   onLaunch: (mode: VrLaunchMode, gyroGranted: boolean) => void;
@@ -45,12 +48,13 @@ export function goFullscreenSync() {
 }
 
 export const MobileEntryOverlay: React.FC<MobileEntryOverlayProps> = ({
+  remote,
+  laptop,
   optics,
   onChangeOptics,
   onLaunch,
 }) => {
   const [webXrSupported, setWebXrSupported] = useState(false);
-  const [gamepadName, setGamepadName] = useState<string | null>(null);
   const [permissionNote, setPermissionNote] = useState<string | null>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
 
@@ -68,24 +72,6 @@ export const MobileEntryOverlay: React.FC<MobileEntryOverlayProps> = ({
         .then((ok) => setWebXrSupported(Boolean(ok)))
         .catch(() => setWebXrSupported(false));
     }
-
-    const checkPads = () => {
-      const pads = navigator.getGamepads?.() ?? [];
-      for (const p of pads) {
-        if (p && p.connected) {
-          setGamepadName(p.id.slice(0, 36));
-          return;
-        }
-      }
-      setGamepadName(null);
-    };
-    checkPads();
-    window.addEventListener('gamepadconnected', checkPads);
-    window.addEventListener('gamepaddisconnected', checkPads);
-    return () => {
-      window.removeEventListener('gamepadconnected', checkPads);
-      window.removeEventListener('gamepaddisconnected', checkPads);
-    };
   }, []);
 
   /**
@@ -117,8 +103,8 @@ export const MobileEntryOverlay: React.FC<MobileEntryOverlayProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center overflow-y-auto bg-concrete p-4">
-      <div className="sm-surface w-full max-w-md bg-concrete p-5 shadow-[5px_5px_0_#000000]">
+    <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-concrete p-4">
+      <div className="sm-surface my-auto w-full max-w-md bg-concrete p-5 shadow-[5px_5px_0_#000000]">
         {/* Brand Header */}
         <div className="flex items-center justify-between border-b border-ink pb-3">
           <div>
@@ -142,10 +128,8 @@ export const MobileEntryOverlay: React.FC<MobileEntryOverlayProps> = ({
           <div className="mt-3 flex items-start gap-2 border border-ink bg-signal/45 p-2.5 text-[11px] leading-snug">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
             <div>
-              <strong>HTTP Mode Detected (Gyroscope Disabled on Phones):</strong> Touch Mode &amp;
-              Stereo preview work now, but iPhone/Android gyroscopes require HTTPS. Run{' '}
-              <code className="font-mono font-bold">npm run setup:https</code> once in{' '}
-              <code>web/</code> to enable local Wi-Fi HTTPS (port <code>5174</code>).
+              <strong>HTTP preview.</strong> Buttons and stereo work here. Open this game over
+              trusted HTTPS for head tracking, then allow motion access on the phone.
             </div>
           </div>
         )}
@@ -155,6 +139,21 @@ export const MobileEntryOverlay: React.FC<MobileEntryOverlayProps> = ({
             {permissionNote}
           </div>
         )}
+
+        {laptop ? (
+          <div className="mt-3 border border-ink bg-white p-3 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <strong>SC-B03 · Laptop {laptop.status}</strong>
+              <button className="underline" onClick={laptop.disconnect}>Use phone only</button>
+            </div>
+            <p aria-live="polite" className="mt-2 bg-signal/60 p-2 font-bold">
+              {laptop.status === 'busy' ? 'QR in use. Close the other phone tab.'
+                : laptop.status !== 'linked' ? 'Keep the controller tab open on your laptop.'
+                : remote.enabled ? 'Confirm received · Ready for Phone VR'
+                : 'Press the trigger in the laptop control area to test. Until then, VR uses gaze.'}
+            </p>
+          </div>
+        ) : <ShineconSetup {...remote} />}
 
         {/* Primary Launch Buttons */}
         <div className="mt-4 space-y-2.5">
@@ -188,7 +187,7 @@ export const MobileEntryOverlay: React.FC<MobileEntryOverlayProps> = ({
                   ENTER PHONE VR (HEADSET)
                 </span>
                 <span className="mt-0.5 block text-[11px] text-ink/75">
-                  Cardboard stereo lenses · 1.2s gaze &amp; auto-loop
+                  {remote.enabled ? 'SC-B03 · Trigger follows the prompt' : 'Cardboard stereo lenses · 1.2s gaze & auto-loop'}
                 </span>
               </span>
             </span>
@@ -266,17 +265,6 @@ export const MobileEntryOverlay: React.FC<MobileEntryOverlayProps> = ({
                     ))}
                   </select>
                 </div>
-              </div>
-
-              {/* Bluetooth Controller Status */}
-              <div className="flex items-center justify-between border border-ink/25 bg-concrete/60 px-2.5 py-1.5 font-mono text-[10px]">
-                <span className="flex items-center gap-1.5 font-bold">
-                  <Gamepad2 className="h-3.5 w-3.5" />
-                  BLUETOOTH
-                </span>
-                <span className={gamepadName ? 'font-bold text-emerald-700' : 'text-ink/60'}>
-                  {gamepadName ? gamepadName : 'NONE (1.2s Gaze Active)'}
-                </span>
               </div>
 
               {/* Cardboard Headset Optics Calibration (Persisted per phone) */}

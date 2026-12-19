@@ -16,5 +16,5 @@
     "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "vite-plugin-relay.ts"]
+  "include": ["src", "vite-plugin-relay.ts", "controller-relay.test.ts", "scripts/serve-vr.ts"]
 }

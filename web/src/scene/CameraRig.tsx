@@ -8,6 +8,9 @@ import { useGameStore } from '../store/useGameStore';
 import { pollBluetoothGamepad } from '../vr/GamepadController';
 
 interface CameraRigProps {
+  /** The phone setup screen and SC-B03 mode own input exclusively. */
+  inputEnabled?: boolean;
+  remoteMoveRef?: React.MutableRefObject<{ x: number; y: number }>;
   /** External virtual joystick vector (for Mobile Touch Mode) */
   touchMoveRef?: React.MutableRefObject<{ x: number; y: number }>;
   /** When true, CardboardStereoRig controls camera rotation via gyro */
@@ -30,6 +33,8 @@ const EULER_TMP = new THREE.Euler(0, 0, 0, 'YXZ');
  * - Also drives `tickSimulation(dt)`, live FPS counter, and throttled POV thumbnail snapshots for `/admin`!
  */
 export const CameraRig: React.FC<CameraRigProps> = ({
+  inputEnabled = true,
+  remoteMoveRef,
   touchMoveRef,
   gyroEnabled = false,
   onCapturePreview,
@@ -48,6 +53,7 @@ export const CameraRig: React.FC<CameraRigProps> = ({
 
   // Keyboard & mouse drag listeners for effortless desktop play (no intrusive pointer-lock trap!)
   useEffect(() => {
+    if (!inputEnabled) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const t = e.target;
       if (
@@ -104,20 +110,24 @@ export const CameraRig: React.FC<CameraRigProps> = ({
       draggingRef.current = false;
     };
 
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
+    if (!remoteMoveRef) {
+      window.addEventListener('keydown', onKeyDown);
+      window.addEventListener('keyup', onKeyUp);
+    }
     dom.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
 
     return () => {
+      keysRef.current.clear();
+      draggingRef.current = false;
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       dom.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
     };
-  }, [gl.domElement]);
+  }, [gl.domElement, inputEnabled, remoteMoveRef]);
 
   useFrame((_, dt) => {
     const store = useGameStore.getState();
@@ -148,22 +158,28 @@ export const CameraRig: React.FC<CameraRigProps> = ({
       if (keys.has('KeyD') || keys.has('ArrowRight')) strafe += 1;
       if (keys.has('KeyA') || keys.has('ArrowLeft')) strafe -= 1;
 
-      if (touchMoveRef?.current) {
+      if (inputEnabled && touchMoveRef?.current) {
         fwd += touchMoveRef.current.y;
         strafe += touchMoveRef.current.x;
       }
 
-      const gp = pollBluetoothGamepad(dt);
-      fwd += gp.moveForward;
-      strafe += gp.moveStrafe;
-      if (gp.snapTurnRad !== 0) {
-        store.rotatePlayerLook(gp.snapTurnRad, 0);
-      }
-      if (gp.buttonAPressed) {
-        store.performNextAction();
-      }
-      if (gp.buttonBPressed) {
-        store.setGuidanceEnabled(!store.guidanceEnabled);
+      if (remoteMoveRef) {
+        // Let a requested glide finish even if the stick is still deflected.
+        fwd = store.snapTarget ? 0 : remoteMoveRef.current.y;
+        strafe = store.snapTarget ? 0 : remoteMoveRef.current.x;
+      } else if (inputEnabled) {
+        const gp = pollBluetoothGamepad(dt);
+        fwd += gp.moveForward;
+        strafe += gp.moveStrafe;
+        if (gp.snapTurnRad !== 0) {
+          store.rotatePlayerLook(gp.snapTurnRad, 0);
+        }
+        if (gp.buttonAPressed) {
+          store.performNextAction();
+        }
+        if (gp.buttonBPressed) {
+          store.setGuidanceEnabled(!store.guidanceEnabled);
+        }
       }
 
       if (Math.abs(fwd) > 0.05 || Math.abs(strafe) > 0.05) {

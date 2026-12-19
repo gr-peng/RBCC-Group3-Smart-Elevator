@@ -1,5 +1,7 @@
 # RBCC Group 3 — Smart Elevator Space Allocation ("Space Matters")
 
+**Phone VR** · [SHINECON SC-B03 setup and controls](./web/SC-B03.md) · Pair directly at `/vr` or scan the QR on `/controller` to use a laptop.
+
 Zero-touch, privacy-by-design smart elevator space guidance prototype (4-Day Sprint): combining an interactive **3D Elevator Game & Smartphone Phone-VR Web App** with a **Real Overhead Camera CV + `<50 ms` Spatial Solver + Async LLM/VLM Backend**.
 
 ## Implementation Plans

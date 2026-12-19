@@ -13,6 +13,9 @@ import {
 } from '../vr/CardboardStereoRig';
 import { GazeReticle, type GazeState } from '../vr/GazeReticle';
 import { goFullscreenSync, MobileEntryOverlay, type VrLaunchMode } from '../ui/MobileEntryOverlay';
+import { useLaptopInput } from '../vr/useLaptopInput';
+import { listenRemote, readBindings, type Bindings, type Command } from '../vr/shinecon';
+import { useNextAction } from '../ui/useNextAction';
 import { TouchControls } from '../ui/TouchControls';
 import { DebriefModal } from '../ui/DebriefModal';
 import { SpotConfirmFlash } from '../ui/SpotConfirmFlash';
@@ -45,6 +48,26 @@ export const VrGamePage: React.FC = () => {
   const [showStereoHud, setShowStereoHud] = useState(false);
   const [gaze, setGaze] = useState<GazeState>({ targetLabel: null, progress: 0 });
   const touchMoveRef = useRef({ x: 0, y: 0 });
+  const remoteMoveRef = useRef({ x: 0, y: 0 });
+  const [bindings, setBindings] = useState<Bindings>(readBindings);
+  const [remoteEnabled, setRemoteEnabled] = useState(false);
+  const manual = remoteEnabled && launchedMode === 'stereo';
+  const next = useNextAction('touch');
+  const runCommand = useCallback((command?: Command) => {
+    const s = useGameStore.getState();
+    if (command === 'next') s.performNextAction();
+    if (command === 'guide') s.setGuidanceEnabled(!s.guidanceEnabled);
+    if (command === 'center') {
+      if (!s.gyroActive) s.rotatePlayerLook(-s.playerYawRad, -s.playerPitchRad);
+      setRecenterNonce((n) => n + 1);
+    }
+  }, []);
+  const laptop = useLaptopInput(!launchedMode, manual, remoteMoveRef, runCommand, setRemoteEnabled);
+  const viaLaptop = Boolean(laptop);
+  const lost = manual && laptop && laptop.status !== 'linked';
+  const stereoLabel = lost ? 'Laptop link lost · reconnecting' : manual
+    ? (next.actionable ? `Trigger · ${next.title}` : null)
+    : gaze.targetLabel;
   const xrStore = useMemo(() => createXRStore(), []);
 
   const syncMode =
@@ -106,6 +129,22 @@ export const VrGamePage: React.FC = () => {
     releaseLoop('vr-entry');
     return undefined;
   }, [launchedMode, holdLoop, releaseLoop]);
+
+  // Only the phone's stereo session consumes SC-B03 events. The lift still moves;
+  // idle assist, automatic departure, replay and gaze must not race the trigger.
+  useEffect(() => {
+    if (!manual) return;
+    holdLoop('vr-remote', Infinity);
+    const stop = viaLaptop ? null : listenRemote(bindings, false,
+      (_, cmd) => runCommand(cmd),
+      (motion) => { remoteMoveRef.current = motion; },
+    );
+    return () => {
+      stop?.();
+      remoteMoveRef.current = { x: 0, y: 0 };
+      releaseLoop('vr-remote');
+    };
+  }, [manual, bindings, viaLaptop, runCommand, holdLoop, releaseLoop]);
 
   const updateOptics = useCallback((patch: Partial<VrOpticsConfig>) => {
     setOptics((prev) => {
@@ -200,6 +239,7 @@ export const VrGamePage: React.FC = () => {
     <div className="relative h-full w-full overflow-hidden bg-black">
       {/* Mobile VR performance guardrail: clamp dpr to [1, 1.25] & disable preserveDrawingBuffer */}
       <Canvas
+        data-remote-scene=""
         dpr={[1, 1.25]}
         camera={{ fov: 72, near: 0.08, far: 50 }}
         gl={{
@@ -245,6 +285,8 @@ export const VrGamePage: React.FC = () => {
             onClickSpot={snapPlayerToSpot}
           />
           <CameraRig
+            inputEnabled={Boolean(launchedMode)}
+            remoteMoveRef={manual ? remoteMoveRef : undefined}
             touchMoveRef={touchMoveRef}
             gyroEnabled={gyroEnabled && receivingGyro}
             capturePreviewActive={adminWatching}
@@ -258,7 +300,7 @@ export const VrGamePage: React.FC = () => {
             onGyroStateChange={setReceivingGyro}
           />
           <GazeReticle
-            enabled={launchedMode === 'stereo' || launchedMode === 'webxr'}
+            enabled={!manual && (launchedMode === 'stereo' || launchedMode === 'webxr')}
             dwellSeconds={1.2}
             onGazeStateChange={setGaze}
           />
@@ -267,6 +309,14 @@ export const VrGamePage: React.FC = () => {
 
       {!launchedMode && (
         <MobileEntryOverlay
+          laptop={laptop}
+          remote={{
+            enabled: remoteEnabled, bindings,
+            onChange: (enabled, updated) => {
+              setRemoteEnabled(enabled);
+              setBindings(updated);
+            },
+          }}
           optics={optics}
           onChangeOptics={updateOptics}
           onLaunch={handleLaunch}
@@ -278,13 +328,13 @@ export const VrGamePage: React.FC = () => {
         <>
           <div className="pointer-events-none fixed inset-y-0 left-1/2 z-30 w-[2px] -translate-x-1/2 bg-white/10" />
 
-          {/* Gaze target label mirrored subtly at bottom of both eye halves */}
-          {gaze.targetLabel && phase !== 'debrief' && (
+          {/* Current input prompt mirrored at bottom of both eye halves */}
+          {stereoLabel && phase !== 'debrief' && (
             <div className="pointer-events-none fixed inset-x-0 bottom-14 z-30 grid grid-cols-2">
               {[0, 1].map((eye) => (
                 <div key={eye} className="flex justify-center">
                   <span className="border border-black bg-slatefloor/90 px-2 py-0.5 font-mono text-[10px] font-bold text-signal">
-                    {gaze.targetLabel}
+                    {stereoLabel}
                   </span>
                 </div>
               ))}
@@ -328,7 +378,12 @@ export const VrGamePage: React.FC = () => {
                     <div className="mt-1 text-[11px] font-bold leading-snug text-concrete">
                       {debrief?.headline ?? scenarioDef.takeaway}
                     </div>
-                    {autoLoopEnabled && (
+                    {manual && (
+                      <div className="mt-2 font-mono text-[11px] text-signal">
+                        {lost ? 'Laptop link lost' : 'Trigger · Ride again'}
+                      </div>
+                    )}
+                    {!manual && autoLoopEnabled && (
                       <div className="mt-2 font-mono text-[10px] text-concrete/70 tabular-nums">
                         Next ride in {Math.max(1, Math.ceil(debriefAutoRestartSec))}s…
                       </div>
@@ -354,6 +409,12 @@ export const VrGamePage: React.FC = () => {
             )}
             {showStereoHud && (
               <>
+                {manual && (
+                  <button type="button" onClick={() => setRemoteEnabled(false)}
+                    className="sm-btn border border-ink bg-signal px-2 py-1 font-mono text-[10px] font-bold text-ink">
+                    USE GAZE
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setRecenterNonce((n) => n + 1)}
