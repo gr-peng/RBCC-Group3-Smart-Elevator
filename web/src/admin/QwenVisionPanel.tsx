@@ -977,7 +977,7 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
                 {scanning ? 'Scanning…' : 'Scan Prop'}
               </button>
             </>
-          ) : simulated ? <span className="px-2 text-xs font-bold">Live simulation · AI off</span> : (
+          ) : simulated ? null : (
             <>
               <button
                 type="button"
