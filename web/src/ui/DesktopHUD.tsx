@@ -1,3 +1,7 @@
+import { useVision } from '../services/backend/notebook';
+import { MissionMenu } from './MissionMenu';
+import { VisionPanel } from './VisionPanel';
+import { useNetworkStore } from '../store/useNetworkStore';
 import React, { useCallback, useState } from 'react';
 import {
   Accessibility,
@@ -41,6 +45,7 @@ const HALL_PADS: {
 /** Bottom-center: single contextual action pill for the current step only. */
 const BottomActionPill: React.FC = () => {
   const phase = useGameStore((s) => s.phase);
+  const liveStatus = useGameStore(s => useNetworkStore.getState().live ? s.guidanceFrame?.lobby_status : null);
   const paused = useGameStore((s) => s.paused);
   const nextKind = useGameStore((s) => deriveNextAction(s));
   const currentFloor = useGameStore((s) => s.currentFloor);
@@ -65,8 +70,42 @@ const BottomActionPill: React.FC = () => {
   const pressInteriorFloor = useGameStore((s) => s.pressInteriorFloor);
   const pressDoorControl = useGameStore((s) => s.pressDoorControl);
 
-  if (phase === 'debrief') return null;
+  const showcase = useVision(s => s.showcase);
+  const mission = useVision(s => s.mission);
+  const stopAction = useVision(s => s.action);
+  const playerStep = useGameStore(s => s.guidanceFrame?.shift_assignments.find(a => a.rider_id === 'player'));
+  React.useEffect(() => {
+    if (!showcase || phase !== 'doors_open' || snapTarget || paused) return;
+    const timer = window.setTimeout(() => pressInteriorFloor(1), 850);
+    return () => window.clearTimeout(timer);
+  }, [showcase, phase, snapTarget, paused, playerInCabin, pressInteriorFloor]);
 
+  if (phase === 'debrief') return null;
+  if (showcase && !paused && phase === 'lobby') return (
+    <button type="button" onClick={() => selectHallRequest('comfort')}
+      className="sm-btn sm-action pointer-events-auto flex items-center gap-3 px-5 py-3 text-[15px] font-bold">
+      <ArrowDown className="h-5 w-5" /> Start demo ride <kbd className="sm-key">E</kbd>
+    </button>
+  );
+  if (showcase && !paused && phase === 'doors_open') return (
+    <div className="sm-surface-dark px-4 py-3 text-sm font-bold">Boarding at F10 · Next stop {mission === 'vienna_door_hog' ? 'F8' : mission ? 'F1' : 'F7'}</div>
+  );
+
+  if (showcase && !paused && phase === 'mid_ride_shift' && playerStep) {
+    const direction = Math.abs(playerStep.to_xy[0] - playerStep.from_xy[0]) < 1 ? 'back'
+      : playerStep.to_xy[0] < playerStep.from_xy[0] ? 'left' : 'right';
+    return (
+      <button type="button" onClick={snapPlayerToSpot} disabled={!!snapTarget}
+        className="sm-btn sm-action sm-anim-enter pointer-events-auto flex items-center gap-4 px-5 py-3 text-left">
+        <kbd className="sm-key !h-8 !min-w-8">E</kbd>
+        <span className="flex flex-col">
+          <span className="text-base font-bold">{snapTarget ? 'Moving to the ring…' :
+            'Step ' + direction + ' ' + playerStep.shift_cm + ' cm'}</span>
+          <span className="text-[12px] font-medium">F{currentFloor} · Clear the entrance for the {mission ? 'wheelchair' : 'traveler'}</span>
+        </span>
+      </button>
+    );
+  }
   if (paused) {
     return (
       <div role="status" className="sm-surface-dark flex items-center gap-2 px-4 py-2 text-sm font-bold">
@@ -130,7 +169,7 @@ const BottomActionPill: React.FC = () => {
             {isFull
               ? 'Zero stop wasted — roomy car next'
               : guidanceEnabled
-                ? 'Riders inside making room'
+                ? liveStatus === 'CLEAR' ? 'Path is clear' : 'Riders inside making room'
                 : 'Guidance off'}
           </span>
         </div>
@@ -247,7 +286,7 @@ const BottomActionPill: React.FC = () => {
       </div>
     );
   } else if (phase === 'mid_ride_shift') {
-    const callout = activeStopEvent ? describeStopEvent(activeStopEvent) : 'Mid-ride stop';
+    const callout = showcase && stopAction ? 'F' + currentFloor + ' · ' + stopAction : activeStopEvent ? describeStopEvent(activeStopEvent) : 'Mid-ride stop';
     if (nextKind === 'shift') {
       content = (
         <button
@@ -326,6 +365,12 @@ export const DesktopHUD: React.FC = () => {
   const setGuidanceEnabled = useGameStore((s) => s.setGuidanceEnabled);
   const restartNow = useGameStore((s) => s.restartNow);
 
+  const live = useNetworkStore(s => s.connectionStatus === 'live_sim');
+  const rawStatus = useGameStore(s => live ? s.guidanceFrame?.lobby_status : undefined);
+  const phaseStatus = activeBypassEvent?.kind === 'skip_full' ? 'FULL' :
+    activeBypassEvent?.kind === 'skip_empty_lobby' ? 'CANCELLED' :
+    activeBypassEvent?.kind === 'jev_skip' ? 'SKIP' : phase === 'riding' ? 'IN TRANSIT' : rawStatus;
+  const shift = useGameStore(s => live ? s.guidanceFrame?.shift_assignments[0] : undefined);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   const def = getScenarioDefinition(scenarioId);
   const moving = phase === 'riding' || phase === 'mid_ride_shift';
@@ -446,6 +491,17 @@ export const DesktopHUD: React.FC = () => {
         </div>
       </header>
 
+      {live && (
+        <div data-testid="server-status" className="sm-surface pointer-events-none absolute left-3 top-[64px] flex items-center gap-2 px-2.5 py-1.5 font-mono text-[11px] font-bold sm:left-4">
+          <span className="h-2 w-2 rounded-full bg-emerald-600" />FastAPI · SIM
+          {phaseStatus && <span className="border-l border-ink/30 pl-2">{phaseStatus}</span>}
+          {shift && <span className="border-l border-ink/30 pl-2">{shift.rider_id === 'player' ? 'YOU' : 'NPC'} · {shift.shift_cm} cm</span>}
+        </div>
+      )}
+
+      {live && <VisionPanel />}
+      {live && !drawerOpen && phase !== 'debrief' && <MissionMenu />}
+
       {/* Remote Operator Toast */}
       {operatorToast && (
         <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center px-4">
@@ -482,12 +538,12 @@ export const DesktopHUD: React.FC = () => {
               </span>
               <span className="text-signal">{activeBypassEvent.headline}</span>
               {activeBypassEvent.timeSavedSec > 0 && (
-                <span className="text-emerald-300">+{activeBypassEvent.timeSavedSec}s saved</span>
+                <span className="text-emerald-300">~{activeBypassEvent.timeSavedSec}s saved</span>
               )}
             </div>
             {activeBypassEvent.jevDecision ? (
               <div className="mt-1 flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-concrete/85">
-                <span>Occ {activeBypassEvent.jevDecision.occupancyPct}%</span>
+                <span>Sim load {activeBypassEvent.jevDecision.occupancyPct}%</span>
                 <span>Traffic {activeBypassEvent.jevDecision.trafficLevel.toUpperCase()}</span>
                 <span>Space {activeBypassEvent.jevDecision.usableSpaceCm}cm</span>
                 <span>

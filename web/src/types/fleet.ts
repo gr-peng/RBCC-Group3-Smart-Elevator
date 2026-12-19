@@ -35,11 +35,62 @@ export type GamePhase =
 
 export type CameraMode = 'first_person' | 'cutaway' | 'overhead_tof';
 
+export interface QwenDetectionTelemetry {
+  id?: string;
+  timestamp_ms?: number;
+  provider: string;
+  model?: string | null;
+  fallback_reason?: string | null;
+  item?: string;
+  object_label: string;
+  footprint_class?: string;
+  extra_clearance_cm: number;
+  applied_clearance_cm?: number;
+  preferred_zone?: string;
+  quiet_lobby_cue?: string;
+  bbox_2d?: [number, number, number, number];
+  bbox_source?: 'qwen' | 'sprite_contour' | 'estimated';
+  confidence?: number;
+  latency_ms?: number;
+  width_cm?: number;
+  height_cm?: number;
+  image_data_url?: string | null;
+}
+
+export interface CabinDetectedObject {
+  label: string;
+  category: 'person' | 'elderly' | 'wheelchair' | 'stroller' | 'luggage' | 'model' | 'cart' | 'unknown';
+  bbox_2d: [number, number, number, number];
+  confidence: number;
+  extra_clearance_cm: number;
+}
+
+export interface CabinScanResult {
+  id: string;
+  timestamp_ms: number;
+  device_id?: string | null;
+  scenario_id?: string | null;
+  lift_type: LiftClassId;
+  floor: number;
+  objects: CabinDetectedObject[];
+  doorway_clear?: boolean | null;
+  summary?: string | null;
+  latency_ms: number;
+  image_data_url: string;
+  provider: string;
+  model?: string | null;
+  fallback_reason?: string | null;
+}
+
 export interface DeviceTelemetry {
   deviceId: string;
   deviceName: string;
   mode: ClientDeviceMode;
   isSimulated?: boolean;
+  isBackendDirect?: boolean;
+  backendStatus?: 'live_sim' | 'local_engine' | 'connecting' | 'disconnected';
+  backendSessionId?: string;
+  solverLatencyMs?: number;
   connectedAt: number;
   updatedAt: number;
   fps: number;
@@ -81,6 +132,7 @@ export interface DeviceTelemetry {
   exitCorridorPoly?: [number, number][];
   metrics: GuidanceMetrics;
   activeHint?: string | null;
+  qwenDetection?: QwenDetectionTelemetry | null;
 }
 
 export interface DevicePreviewFrame {
@@ -100,6 +152,7 @@ export type AdminCommandAction =
       liftType?: LiftClassId;
       persona?: PlayerPersona;
       startFloor?: number;
+      preferMission?: boolean;
     }
   | {
       kind: 'set_lift_class';

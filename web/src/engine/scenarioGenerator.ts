@@ -191,7 +191,7 @@ export const SCENARIO_CATALOG: ScenarioDefinition[] = [
     tagline: 'Packed cabin bypasses boarding-only hall calls while still honoring onboard destinations.',
     liftFit: ['standard', 'compact', 'large'],
     moment: 'Scenario 2.1 · Full Skip',
-    hook: 'Car is full: skips boarding Floor 7, still stops for onboard exit at Floor 4.',
+    hook: 'A full lift skips a pickup and still stops to let a rider out.',
     takeaway: 'Skipped a pointless boarding stop while preserving onboard destinations.',
   },
   {
@@ -205,7 +205,7 @@ export const SCENARIO_CATALOG: ScenarioDefinition[] = [
     tagline: 'External lobby camera detects caller walked away and cancels the unnecessary stop.',
     liftFit: ['standard', 'large', 'compact'],
     moment: 'Scenario 2.2 · Empty Lobby',
-    hook: 'Caller leaves Floor 7 early. External camera cancels the empty stop.',
+    hook: 'The caller walks away. External camera cancels the empty stop.',
     takeaway: 'External lobby camera caught an empty hall and saved a wasted door cycle.',
   },
   {
@@ -371,6 +371,7 @@ export interface GenerateScenarioOptions {
   persona?: PlayerPersona;
   startFloor?: number;
   complianceRate?: number;
+  preferMission?: boolean;
 }
 
 export function generateScenarioConfig(options: GenerateScenarioOptions = {}): ScenarioConfig {

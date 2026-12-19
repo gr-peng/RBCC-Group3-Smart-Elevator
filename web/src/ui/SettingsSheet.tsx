@@ -92,6 +92,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({ onClose }) => {
   const releaseLoop = useGameStore((s) => s.releaseLoop);
 
   const connectionStatus = useNetworkStore((s) => s.connectionStatus);
+  const live = useNetworkStore(s => s.live);
   const preferLiveBackend = useNetworkStore((s) => s.preferLiveBackend);
   const setPreferLiveBackend = useNetworkStore((s) => s.setPreferLiveBackend);
   const inputMode = useNetworkStore((s) => s.inputMode);
@@ -131,7 +132,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({ onClose }) => {
   };
 
   const backendLabel =
-    connectionStatus === 'live_ai' ? 'Live AI' : connectionStatus === 'connecting' ? 'Probing…' : 'Local engine';
+    connectionStatus === 'live_sim' ? 'FastAPI · sim' : connectionStatus === 'connecting' ? 'Probing…' : 'Local engine';
 
   return (
     <div
@@ -224,9 +225,10 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({ onClose }) => {
                 type="button"
                 role="radio"
                 aria-checked={liftType === lift.id}
+                disabled={!!live?.allowed && !live.allowed.includes(lift.id)}
                 onClick={() => setLiftType(lift.id)}
                 title={`${lift.width_cm} × ${lift.depth_cm} cm`}
-                className={`sm-btn py-1.5 text-center ${i > 0 ? 'border-l border-ink' : ''} ${
+                className={`sm-btn disabled:opacity-30 py-1.5 text-center ${i > 0 ? 'border-l border-ink' : ''} ${
                   liftType === lift.id ? 'bg-slatefloor text-signal' : 'bg-white hover:bg-black/5'
                 }`}
               >
@@ -277,14 +279,14 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({ onClose }) => {
             Perception input
           </label>
           <select
-            id="sm-input"
+            id="sm-input" disabled={preferLiveBackend}
             value={inputMode}
             onChange={(e) => setInputMode(e.target.value as InputMode)}
             className="sm-focus mb-2 w-full border border-ink bg-white px-2 py-1.5 text-[13px]"
           >
             {INPUT_MODES.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.label}
+                {preferLiveBackend ? '3D simulation (FastAPI)' : m.label}
               </option>
             ))}
           </select>
@@ -296,13 +298,13 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({ onClose }) => {
           <button
             type="button"
             onClick={() => setPreferLiveBackend(!preferLiveBackend)}
-            title="Probe the FastAPI session socket, or stay on the in-browser engine"
+            title="Switch between FastAPI simulation and local play. Starts a new ride."
             className="sm-btn flex w-full items-center justify-between border border-ink bg-white px-2 py-1.5 text-[13px] hover:bg-black/5"
           >
-            <span>Backend</span>
+            <span>{preferLiveBackend ? 'Use local engine' : 'Connect FastAPI'}</span>
             <span className="flex items-center gap-1.5 font-mono text-[12px] font-bold">
               <span
-                className={`h-2 w-2 ${connectionStatus === 'live_ai' ? 'bg-emerald-600' : connectionStatus === 'connecting' ? 'bg-signalDark' : 'bg-ink/40'}`}
+                className={`h-2 w-2 ${connectionStatus === 'live_sim' ? 'bg-emerald-600' : connectionStatus === 'connecting' ? 'bg-signalDark' : 'bg-ink/40'}`}
               />
               {backendLabel}
             </span>
@@ -333,7 +335,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({ onClose }) => {
               <QrCode className="h-3.5 w-3.5" /> Phone QR
             </button>
             <Link
-              to="/vr"
+              to={preferLiveBackend ? "/vr" + window.location.search : "/vr"}
               className="sm-btn sm-focus flex items-center justify-center gap-1.5 border border-ink bg-white py-2 text-[12px] font-bold hover:bg-black/5"
             >
               <Smartphone className="h-3.5 w-3.5" /> Open /vr

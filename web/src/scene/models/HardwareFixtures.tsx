@@ -1,9 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import * as THREE from 'three';
 import type { LiftClassSpec } from '../../engine/liftSpecs';
-import type { HallRequestType, LobbyStatus } from '../../types/contract';
-import type { CameraMode } from '../../types/fleet';
+import type {
+  HallRequestType,
+  IncomingSpot,
+  LobbyStatus,
+  RiderEntity,
+  ShiftAssignment,
+} from '../../types/contract';
+import type { CameraMode, GamePhase } from '../../types/fleet';
 import { Geo, matStd } from './AvatarModels';
+import { DoorSideLayoutScreen } from './DoorSideLayoutScreen';
 import {
   getCopButtonTexture,
   getCopHeaderScreenTexture,
@@ -26,6 +33,20 @@ interface HardwareFixturesProps {
   standbyNoIntervention?: boolean;
   einkPassByMode?: boolean;
   section?: 'all' | 'lobby' | 'cabin';
+  phase?: GamePhase;
+  doorOpenProgress?: number;
+  guidanceEnabled?: boolean;
+  riders?: RiderEntity[];
+  shiftAssignments?: ShiftAssignment[];
+  incomingSpot?: IncomingSpot | null;
+  clearCorridorPoly?: [number, number][];
+  exitCorridorPoly?: [number, number][];
+  playerXcm?: number;
+  playerYcm?: number;
+  playerYawRad?: number;
+  playerInCabin?: boolean;
+  standbyQuiet?: boolean;
+  onClickSpot?: () => void;
   onSelectHallRequest: (req: HallRequestType) => void;
   onPressHallCall: () => void;
   onPressInteriorFloor: (floor: number) => void;
@@ -125,6 +146,20 @@ export const HardwareFixtures: React.FC<HardwareFixturesProps> = React.memo(({
   standbyNoIntervention = false,
   einkPassByMode = false,
   section = 'all',
+  phase = 'lobby',
+  doorOpenProgress,
+  guidanceEnabled = true,
+  riders = [],
+  shiftAssignments = [],
+  incomingSpot = null,
+  clearCorridorPoly = [],
+  exitCorridorPoly,
+  playerXcm = 0,
+  playerYcm = 0,
+  playerYawRad = 0,
+  playerInCabin = false,
+  standbyQuiet = false,
+  onClickSpot,
   onSelectHallRequest,
   onPressHallCall,
   onPressInteriorFloor,
@@ -423,6 +458,31 @@ export const HardwareFixtures: React.FC<HardwareFixturesProps> = React.memo(({
           onHoverChange={(h) => handleHover('hall_call', h)}
         />
       </group>
+      {/* 2b. Lobby Door-Side Live Top-Down Layout Screen (Left of Doors) */}
+      <DoorSideLayoutScreen
+        spec={spec}
+        phase={phase}
+        currentFloor={currentFloor}
+        doorOpenProgress={doorOpenProgress}
+        guidanceEnabled={guidanceEnabled}
+        lobbyStatus={lobbyStatus}
+        riders={riders}
+        shiftAssignments={shiftAssignments}
+        incomingSpot={incomingSpot}
+        clearCorridorPoly={clearCorridorPoly}
+        exitCorridorPoly={exitCorridorPoly}
+        playerXcm={playerXcm}
+        playerYcm={playerYcm}
+        playerYawRad={playerYawRad}
+        playerInCabin={playerInCabin}
+        standbyQuiet={standbyQuiet}
+        widthM={0.44}
+        heightM={0.55}
+        position={[doorMinX - 0.35, 1.48, halfD + 0.145]}
+        rotation={[0, 0, 0]}
+        variant="lobby"
+        onClickSpot={onClickSpot}
+      />
         </>
       )}
 
@@ -431,6 +491,58 @@ export const HardwareFixtures: React.FC<HardwareFixturesProps> = React.memo(({
         <>
           {renderCopPanel('right')}
           {spec.dual_cop && renderCopPanel('left')}
+
+          {/* 3b. In-Cabin Door-Side Top-Down Layout Screen above Right COP (all lift sizes) */}
+          <DoorSideLayoutScreen
+            spec={spec}
+            phase={phase}
+            currentFloor={currentFloor}
+            doorOpenProgress={doorOpenProgress}
+            guidanceEnabled={guidanceEnabled}
+            lobbyStatus={lobbyStatus}
+            riders={riders}
+            shiftAssignments={shiftAssignments}
+            incomingSpot={incomingSpot}
+            clearCorridorPoly={clearCorridorPoly}
+            exitCorridorPoly={exitCorridorPoly}
+            playerXcm={playerXcm}
+            playerYcm={playerYcm}
+            playerYawRad={playerYawRad}
+            playerInCabin={playerInCabin}
+            standbyQuiet={standbyQuiet}
+            widthM={0.3}
+            heightM={0.38}
+            position={[halfW - 0.012, 1.78, halfD - 0.32]}
+            rotation={[0, -Math.PI / 2, 0]}
+            variant="cabin"
+          />
+
+          {/* 3c. Front Door-Side Return Wall Top-Down Layout Screen facing into cabin */}
+          {doorMinX + halfW >= 0.32 && (
+            <DoorSideLayoutScreen
+              spec={spec}
+              phase={phase}
+              currentFloor={currentFloor}
+              doorOpenProgress={doorOpenProgress}
+              guidanceEnabled={guidanceEnabled}
+              lobbyStatus={lobbyStatus}
+              riders={riders}
+              shiftAssignments={shiftAssignments}
+              incomingSpot={incomingSpot}
+              clearCorridorPoly={clearCorridorPoly}
+              exitCorridorPoly={exitCorridorPoly}
+              playerXcm={playerXcm}
+              playerYcm={playerYcm}
+              playerYawRad={playerYawRad}
+              playerInCabin={playerInCabin}
+              standbyQuiet={standbyQuiet}
+              widthM={Math.min(0.32, doorMinX + halfW - 0.06)}
+              heightM={0.4}
+              position={[(-halfW + doorMinX) / 2, 1.54, halfD - 0.025]}
+              rotation={[0, Math.PI, 0]}
+              variant="cabin"
+            />
+          )}
         </>
       )}
     </group>

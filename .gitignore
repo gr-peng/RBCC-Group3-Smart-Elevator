@@ -9,3 +9,7 @@ web/certs/
 # OS & editor files
 .DS_Store
 *.log
+
+# Integrated local demo
+.sm-venv/
+__pycache__/

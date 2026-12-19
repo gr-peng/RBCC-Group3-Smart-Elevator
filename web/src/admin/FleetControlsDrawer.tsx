@@ -35,6 +35,8 @@ export const FleetControlsDrawer: React.FC<FleetControlsDrawerProps> = ({
 
   const effectiveTarget =
     targetScope === 'ALL' || !selectedDevice ? 'ALL' : selectedDevice.deviceId;
+  const targetIsLiveBackend =
+    effectiveTarget !== 'ALL' && selectedDevice?.backendStatus === 'live_sim';
   const targetLabel =
     effectiveTarget === 'ALL'
       ? `ALL DEVICES (${totalDevices})`
@@ -199,6 +201,7 @@ export const FleetControlsDrawer: React.FC<FleetControlsDrawerProps> = ({
                       scenarioId: m.id,
                       liftType: pushLift,
                       startFloor: 10,
+                      preferMission: true,
                     })
                   }
                   className="swiss-btn bg-concrete/70 px-1.5 py-1 text-left hover:bg-signal"
@@ -276,50 +279,65 @@ export const FleetControlsDrawer: React.FC<FleetControlsDrawerProps> = ({
 
         {/* 3. Live Event & Chaos Injector */}
         <div className="border border-ink bg-white p-3">
-          <div className="mb-2 flex items-center gap-1 font-mono text-[10px] font-bold text-ink/70">
-            <Zap className="h-3 w-3" />
-            3. INJECT LIVE MID-RIDE EVENT / OBSTACLE
+          <div className="mb-2 flex items-center justify-between gap-1 font-mono text-[10px] font-bold text-ink/70">
+            <span className="flex items-center gap-1">
+              <Zap className="h-3 w-3" />
+              3. INJECT LIVE MID-RIDE EVENT / OBSTACLE
+            </span>
+            {targetIsLiveBackend && <span className="text-amber-700">LOCAL ONLY</span>}
           </div>
+          {targetIsLiveBackend && (
+            <p className="mb-2 font-mono text-[10px] text-amber-800">
+              FastAPI v1 owns server-side NPCs — obstacle injection applies to local devices only.
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-1.5 text-[11px] font-bold">
             <button
               onClick={() => send({ kind: 'inject_event', eventType: 'wheelchair_pickup' })}
-              className="swiss-btn bg-concrete/60 px-2 py-1.5 text-left hover:bg-signal"
+              disabled={targetIsLiveBackend}
+              className="swiss-btn bg-concrete/60 px-2 py-1.5 text-left hover:bg-signal disabled:cursor-not-allowed disabled:opacity-40"
             >
               + Wheelchair Pickup
             </button>
             <button
               onClick={() => send({ kind: 'inject_event', eventType: 'stroller_pickup' })}
-              className="swiss-btn bg-concrete/60 px-2 py-1.5 text-left hover:bg-signal"
+              disabled={targetIsLiveBackend}
+              className="swiss-btn bg-concrete/60 px-2 py-1.5 text-left hover:bg-signal disabled:cursor-not-allowed disabled:opacity-40"
             >
               + Baby Stroller
             </button>
             <button
               onClick={() => send({ kind: 'inject_event', eventType: 'elderly_pickup' })}
-              className="swiss-btn bg-concrete/60 px-2 py-1.5 text-left hover:bg-signal"
+              disabled={targetIsLiveBackend}
+              className="swiss-btn bg-concrete/60 px-2 py-1.5 text-left hover:bg-signal disabled:cursor-not-allowed disabled:opacity-40"
             >
               + Elderly Walker
             </button>
             <button
               onClick={() => send({ kind: 'inject_event', eventType: 'trapped_exit' })}
-              className="swiss-btn bg-concrete/60 px-2 py-1.5 text-left hover:bg-signal"
+              disabled={targetIsLiveBackend}
+              className="swiss-btn bg-concrete/60 px-2 py-1.5 text-left hover:bg-signal disabled:cursor-not-allowed disabled:opacity-40"
             >
               + Trapped Back Exit
             </button>
             <button
               onClick={() => send({ kind: 'inject_event', eventType: 'fragile_model' })}
-              className="swiss-btn bg-concrete/60 px-2 py-1.5 text-left hover:bg-signal"
+              disabled={targetIsLiveBackend}
+              className="swiss-btn bg-concrete/60 px-2 py-1.5 text-left hover:bg-signal disabled:cursor-not-allowed disabled:opacity-40"
             >
               + Arch Model (+20cm)
             </button>
             <button
               onClick={() => send({ kind: 'inject_event', eventType: 'service_cart' })}
-              className="swiss-btn bg-concrete/60 px-2 py-1.5 text-left hover:bg-signal"
+              disabled={targetIsLiveBackend}
+              className="swiss-btn bg-concrete/60 px-2 py-1.5 text-left hover:bg-signal disabled:cursor-not-allowed disabled:opacity-40"
             >
               + Service Cart
             </button>
             <button
               onClick={() => send({ kind: 'inject_event', eventType: 'stubborn_npc' })}
-              className="swiss-btn col-span-2 bg-red-50 px-2 py-1.5 text-center text-red-900 hover:bg-red-100"
+              disabled={targetIsLiveBackend}
+              className="swiss-btn col-span-2 bg-red-50 px-2 py-1.5 text-center text-red-900 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-40"
             >
               + Drop Stubborn Phone-Staring NPC
             </button>
@@ -358,10 +376,20 @@ export const FleetControlsDrawer: React.FC<FleetControlsDrawerProps> = ({
             </button>
           </div>
           <div className="mt-2 grid grid-cols-3 gap-1.5 font-mono text-[10px] font-bold">
-            <button onClick={() => send({ kind: 'pause', paused: true })} className="swiss-btn bg-white py-1">
+            <button
+              onClick={() => send({ kind: 'pause', paused: true })}
+              disabled={targetIsLiveBackend}
+              title={targetIsLiveBackend ? 'Pause is only supported in local simulation mode' : 'Pause device'}
+              className="swiss-btn bg-white py-1 disabled:cursor-not-allowed disabled:opacity-40"
+            >
               Pause
             </button>
-            <button onClick={() => send({ kind: 'pause', paused: false })} className="swiss-btn bg-white py-1">
+            <button
+              onClick={() => send({ kind: 'pause', paused: false })}
+              disabled={targetIsLiveBackend}
+              title={targetIsLiveBackend ? 'Resume is only supported in local simulation mode' : 'Resume device'}
+              className="swiss-btn bg-white py-1 disabled:cursor-not-allowed disabled:opacity-40"
+            >
               Resume
             </button>
             <button onClick={() => send({ kind: 'new_run' })} className="swiss-btn bg-signal py-1">

@@ -1,3 +1,4 @@
+import { useVision } from '../services/backend/notebook';
 import { create } from 'zustand';
 import { getLiftSpec, type LiftClassId } from '../engine/liftSpecs';
 import {
@@ -34,7 +35,10 @@ import {
 import { stepNpcSteering } from '../engine/npcSteering';
 import { soundEngine } from '../engine/soundEngine';
 import { sampleCvReplayRiders } from '../services/backend/mockCvReplay';
-import { useNetworkStore } from './useNetworkStore';
+import { params, useNetworkStore } from './useNetworkStore';
+import { selectedPlayer } from '../services/backend/liveContract';
+import { livePatch, liveAction, sendPose } from '../services/backend/liveRide';
+import type { GuidanceFrame as WireFrame } from '../../../shared/v1';
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -329,6 +333,7 @@ export interface GameStoreState {
   setPlayerPose: (xCm: number, yCm: number, yawRad?: number, pitchRad?: number) => void;
   rotatePlayerLook: (dYaw: number, dPitch: number) => void;
   snapPlayerToSpot: () => void;
+  gazeMoveTo: (xCm: number, yCm: number) => void;
   dismissToast: () => void;
   showToast: (message: string, durationMs?: number) => void;
 
@@ -462,7 +467,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     ...initialScenario.lobby_companions,
   ];
   const initialAdapter = useNetworkStore.getState().adapter;
-  const initialGuidance = initialAdapter.solveFrame({
+  const live = useNetworkStore.getState().live;
+  const initialGuidance = live ? null : initialAdapter.solveFrame({
     liftType: initialScenario.lift_type,
     riders: initialRiders,
     requestType: personaToHallRequest(initialScenario.player_persona),
@@ -515,6 +521,49 @@ export const useGameStore = create<GameStoreState>((set, get) => {
   const defaultCabinSpot = (liftType: LiftClassId): [number, number] => {
     const spec = getLiftSpec(liftType);
     return [Math.round(spec.width_cm / 2), Math.round(spec.depth_cm * 0.55)];
+  };
+
+  const receiveFrame = (f: WireFrame) => {
+    if (!live) return;
+    const s = get();
+    if (s.phase === 'debrief') return;
+    const patch = livePatch(s, f);
+    if (f.riders.some(r => r.id === 'player')) live.awaitingPose = false;
+    if (f.phase === 'select_floor' && live.pendingFloor !== undefined) {
+      sendPose(live, s, [patch.playerXcm ?? s.playerXcm, patch.playerYcm ?? s.playerYcm], live.pendingFloor);
+      live.pendingFloor = undefined;
+    }
+    if (f.solver_latency_ms) useNetworkStore.getState().setLastLatency(f.solver_latency_ms);
+    if (s.phase !== patch.phase && patch.phase === 'doors_open') soundEngine.playDoorSlide();
+    if (f.lobby_status === 'SHIFTING' && s.guidanceFrame?.lobby_status !== 'SHIFTING') {
+      soundEngine.playSoftShiftCue();
+    }
+    set(patch);
+    if (f.phase !== 'arrived') return;
+    const token = runToken;
+    const total = f.telemetry.npc_shift_cm;
+    const count = (result: string) => f.telemetry.events.filter(e => e.result === result).length;
+    const headline = f.mission === 's1_no_intervention' ? 'Clear path · no intervention' :
+      f.mission === 'truly_full_wait_next' ? (f.telemetry.boarded_first_car ? 'First car' : 'Boarded the next car') :
+      f.mission === 'skip_empty_lobby' ? 'Empty lobby · pickup cancelled' : useVision.getState().showcase ?
+      count('boarded') + (count('boarded') === 1 ? ' rider boarded · ' : ' riders boarded · ') + count('exited') + ' exited' + (count('blocked') ? ' · ' + count('blocked') + ' blocked' : '') :
+      f.telemetry.boarded_first_car ? 'Boarded the first car' : 'Boarded the next car';
+    const choices = (f.decisions ?? []).map(d => {
+      const jev = d.jevDecision;
+      return d.headline + (jev ? ' · JEV ' + (jev.jevScore >= 0 ? '+' : '') + jev.jevScore + ' → ' + jev.recommendation : ' · skipped') + '.';
+    });
+    const outcomes = [...choices, ...f.telemetry.events.map(e => {
+      const rider = e.kind === 'comfort' ? 'rider' : e.kind + ' rider';
+      return 'F' + e.floor + ' · ' + rider + ' ' + (e.result === 'blocked' ? 'could not pass' : e.result) + '.';
+    })].join(' ');
+    const summary = ('Riders moved ' + total + ' cm in total to make room. ' + outcomes).trim();
+    const base = { headline, summary, space_score: get().spaceScore, is_sample: false,
+      baseline_delta_spacing_cm: 0, baseline_delta_boarding_pct: 0, shift_cm: total };
+    set({ debrief: base });
+    live.report().then(result => {
+      if (!result || token !== runToken) return;
+      set({ debrief: { ...base, summary: (outcomes + ' ' + result.text).trim(), provider: result.provider } });
+    }).catch(() => { /* Retain measured trip data if the optional text endpoint is down. */ });
   };
 
   const finishDebrief = () => {
@@ -611,7 +660,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       const dx = nextSnap[0] - nextPX;
       const dy = nextSnap[1] - nextPY;
       const dist = Math.hypot(dx, dy);
-      const speed = playerWalkSpeedCmS(state);
+      const manualShift = live && state.phase === 'mid_ride_shift' && useVision.getState().showcase;
+      const speed = manualShift ? 46 : playerWalkSpeedCmS(state);
       if (dist <= speed * clampedDt + 1.5) {
         nextPX = nextSnap[0];
         nextPY = nextSnap[1];
@@ -649,6 +699,22 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         const step = clamp(diff * Math.min(1, clampedDt * 4.2), -3.4 * clampedDt, 3.4 * clampedDt);
         nextYaw += step;
       }
+    }
+
+    if (live) {
+      const open = live.frame?.doors_open ? 1 : 0;
+      const door = state.doorOpenProgress;
+      const progress = door + clamp(open - door, -clampedDt * 2, clampedDt * 2);
+      if (state.snapTarget && !nextSnap && nextPY >= 0) {
+        // Never commit half a footprint or ask Python to walk through the doors.
+        sendPose(live, state, [nextPX, nextPY], live.pendingFloor);
+        live.pendingFloor = undefined;
+      }
+      if (state.snapTarget || nextYaw !== state.playerYawRad || progress !== door) {
+        set({ playerXcm: nextPX, playerYcm: nextPY, snapTarget: nextSnap,
+          playerYawRad: nextYaw, yawAutoAlignTarget: nextYawAlignTarget, doorOpenProgress: progress });
+      }
+      return;
     }
 
     // Smoothly steer NPC riders toward their targets (holding threshold crossings until doors open)
@@ -1480,7 +1546,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     let assistIn: number | null = null;
     let fire: AssistKind | null = null;
 
-    const assistable = kind === 'call' || kind === 'glide' || kind === 'press' || kind === 'shift';
+    const manualStep = kind === 'shift' && live && useVision.getState().showcase;
+    const assistable = !manualStep && (kind === 'call' || kind === 'glide' || kind === 'press' || kind === 'shift');
     const holdPressAssist = kind === 'press' && (s.autoBoardHeld || s.autoBoardTimerSec !== null);
     if (s.autoAssistEnabled && assistable && !holdPressAssist) {
       const base = LOOP_TIMING.assist[kind];
@@ -1556,7 +1623,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     }
 
     // 6. Watchdog (auto-loop only, never while held)
-    if (s.autoLoopEnabled && !held) runWatchdog(get());
+    if (!live && s.autoLoopEnabled && !held) runWatchdog(get());
   };
 
   return {
@@ -1578,9 +1645,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     phaseTimerSec: 0,
     elapsedSimSec: 0,
 
-    guidanceEnabled: true,
-    complianceRate: initialScenario.recommended_compliance,
-    cameraMode: 'first_person',
+    guidanceEnabled: !live || params.get('guidance') !== '0',
+    complianceRate: live ? 1 : initialScenario.recommended_compliance,
+    cameraMode: live && params.get('view') === 'cutaway' ? 'cutaway' : 'first_person',
 
     playerPersona: initialScenario.player_persona,
     hallRequestSelected: personaToHallRequest(initialScenario.player_persona),
@@ -1618,9 +1685,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     backtest: null,
     operatorToast: null,
 
-    autoLoopEnabled: true,
-    autoAssistEnabled: true,
-    rotateScenarios: true,
+    autoLoopEnabled: !live || params.get('loop') !== '0',
+    autoAssistEnabled: !live || params.get('assist') !== '0',
+    rotateScenarios: !live,
     attractMode: false,
     humanInputThisRun: false,
     idleSec: 0,
@@ -1671,6 +1738,12 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     setGuidanceEnabled: (guidanceEnabled) => {
       track('presence');
+      if (live) {
+        if (get().snapTarget || live.awaitingPose) return;
+        set({ guidanceEnabled });
+        live.send({ event: 'control_config', guidance_enabled: guidanceEnabled });
+        return;
+      }
       set({ guidanceEnabled });
       const { adapter, inputMode } = useNetworkStore.getState();
       adapter.sendControlConfig({
@@ -1685,6 +1758,12 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     setComplianceRate: (complianceRate) => {
       const clamped = clamp(complianceRate, 0.5, 1.0);
+      if (live) {
+        if (get().snapTarget || live.awaitingPose) return;
+        set({ complianceRate: clamped });
+        live.send({ event: 'control_config', compliance_rate: clamped });
+        return;
+      }
       const updatedRiders = get().riders.map((r) => {
         if (!r.in_cabin || r.is_player) return r;
         // Deterministic hash so sliding compliance smoothly flips NPCs rather than flickering
@@ -1702,6 +1781,11 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     setPlayerPersona: (playerPersona) => {
+      if (live) {
+        const s = get();
+        void s.startNewRun({ scenarioId: s.scenario.id, liftType: s.liftType, persona: playerPersona });
+        return;
+      }
       set({
         playerPersona,
         hallRequestSelected: personaToHallRequest(playerPersona),
@@ -1746,11 +1830,33 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
 
       let scenario: ScenarioConfig;
-      try {
-        const { adapter } = useNetworkStore.getState();
-        scenario = await adapter.fetchScenario({ complianceRate: s0.complianceRate, ...opts });
-      } catch {
-        scenario = generateScenarioConfig({ complianceRate: s0.complianceRate, ...opts });
+      if (live) {
+        const seed = Number(params.get('seed') ?? 42);
+        const randomize = s0.rotateScenarios && !hasExplicitOption;
+        const selected: GenerateScenarioOptions = randomize ? {} : opts;
+        const config = await live.start({
+          complianceRate: s0.complianceRate, ...selected,
+          startFloor: selected.startFloor ?? 10,
+        }, randomize ? undefined : (Number.isSafeInteger(seed) ? seed : 42), receiveFrame, message => {
+          const s = get();
+          if (!s.playerInCabin) {
+            const pos = createPlayerSpawn(s.liftType);
+            set({ playerXcm: pos.x_cm, playerYcm: pos.y_cm, snapTarget: null, snapQueue: [] });
+          }
+          s.showToast(message);
+        });
+        if (!config) return;
+        scenario = config;
+        if (selected.liftType && scenario.lift_type !== selected.liftType) {
+          s0.showToast('Using the supported ' + scenario.lift_type + ' lift for this scenario');
+        }
+      } else {
+        try {
+          const { adapter } = useNetworkStore.getState();
+          scenario = await adapter.fetchScenario({ complianceRate: s0.complianceRate, ...opts });
+        } catch {
+          scenario = generateScenarioConfig({ complianceRate: s0.complianceRate, ...opts });
+        }
       }
       // A newer startNewRun() superseded this one
       if (token !== runToken) return;
@@ -1790,6 +1896,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       set({
         scenario,
         liftType: scenario.lift_type,
+        complianceRate: live ? scenario.recommended_compliance : s.complianceRate,
+        guidanceFrame: live ? null : s.guidanceFrame,
         cameraMode: nextCamMode,
         phase: startsInCabin ? 'riding' : 'lobby',
         currentFloor: scenario.start_floor,
@@ -1839,7 +1947,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         autoBoardTimerSec: null,
         autoBoardHeld: false,
         yawAutoAlignTarget: null,
-        attractMode: s.attractMode || finishedUnattended,
+        attractMode: !live && (s.attractMode || finishedUnattended),
         humanInputThisRun: false,
         idleSec: 0,
         assistKind: null,
@@ -1857,6 +1965,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         ),
       });
 
+      if (live && startsInCabin) {
+        live.call(scenario.player_persona, s.guidanceEnabled, scenario.recommended_compliance);
+      }
       get().recomputeGuidance();
     },
 
@@ -1878,6 +1989,19 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       if (state.phase !== 'lobby') return;
       soundEngine.playButtonClick();
       const req = reqOverride ?? state.hallRequestSelected ?? personaToHallRequest(state.playerPersona);
+      if (live) {
+        if (state.restartPending || useNetworkStore.getState().connectionStatus === 'disconnected') return;
+        const playerPersona = useVision.getState().showcase ? 'commuter' : selectedPlayer(state.playerPersona, req);
+        if (playerPersona === 'wheelchair' && state.liftType === 'compact') {
+          state.showToast('A wheelchair needs a wider doorway. Choose a larger lift.');
+          return;
+        }
+        if (live.call(playerPersona, state.guidanceEnabled, state.complianceRate)) {
+          set({ hallRequestSelected: req, playerPersona, phase: 'pre_arrival',
+            preArrivalSec: playerPersona === 'elderly' ? 8 : 6 });
+        }
+        return;
+      }
       const { adapter, sessionId } = useNetworkStore.getState();
 
       adapter.sendHallRequest({
@@ -1928,6 +2052,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       track('action');
       const state = get();
       soundEngine.playButtonClick();
+      if (live) return liveAction(live, state, set, floor);
       if (!state.pressedFloors.includes(floor)) {
         set({ pressedFloors: [...state.pressedFloors, floor], targetFloor: floor });
       } else {
@@ -1960,6 +2085,14 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       track('action');
       const state = get();
       soundEngine.playButtonClick();
+      if (live) {
+        if (action === 'close') state.pressInteriorFloor(state.targetFloor);
+        else if (state.phase === 'doors_open') {
+          live.pendingFloor = undefined;
+          set({ autoBoardHeld: true });
+        }
+        return;
+      }
       if (action === 'close' && (state.phase === 'doors_open' || state.phase === 'boarding')) {
         if (state.playerInCabin) {
           soundEngine.playDoorSlide();
@@ -1996,6 +2129,16 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       const doorsPassable = state.doorOpenProgress > 0.65;
       const inDoorSpan = nx >= spec.door_x_min_cm + 10 && nx <= spec.door_x_max_cm - 10;
 
+      if (live) {
+        if (state.snapTarget || live.awaitingPose) return;
+        if (state.playerInCabin) {
+          if (state.phase === 'mid_ride_shift' && !useVision.getState().showcase) state.snapPlayerToSpot();
+          return;
+        }
+        if (doorsPassable && inDoorSpan && ny >= -18 && dyCm > 0) return state.snapPlayerToSpot();
+        set({ playerXcm: clamp(nx, -110, spec.width_cm + 110), playerYcm: clamp(ny, -170, -18) });
+        return;
+      }
       if (state.playerInCabin) {
         // Inside cabin: stay inside walls (can only walk back out if doors are open & in doorway)
         nx = clamp(nx, 20, spec.width_cm - 20);
@@ -2064,7 +2207,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       set((s) => ({
         playerXcm: xCm,
         playerYcm: yCm,
-        playerInCabin: yCm >= 10,
+        playerInCabin: live ? s.playerInCabin : yCm >= 10,
         playerYawRad: yawRad ?? s.playerYawRad,
         playerPitchRad: pitchRad ?? s.playerPitchRad,
       }));
@@ -2088,6 +2231,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
       if (state.phase === 'debrief') return;
       const frame = state.guidanceFrame;
+      if (live) return liveAction(live, state, set);
       // If inside cabin during a mid-ride shift and solver gave 'player' a shift assignment, glide there!
       const playerShift = frame?.shift_assignments.find((s) => s.rider_id === 'player');
       if (state.playerInCabin && playerShift && state.phase !== 'doors_open') {
@@ -2108,12 +2252,92 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
     },
 
+    gazeMoveTo: (xCm, yCm) => {
+      track('action');
+      const state = get();
+      if (state.paused || state.phase === 'debrief') return;
+      const spec = getLiftSpec(state.liftType);
+
+      if (live) {
+        if (!state.playerInCabin && state.phase === 'doors_open' && yCm >= -12) {
+          state.snapPlayerToSpot();
+          return;
+        }
+        if (state.playerInCabin && state.phase === 'mid_ride_shift') {
+          state.snapPlayerToSpot();
+          return;
+        }
+        if (!state.playerInCabin) {
+          set({
+            snapTarget: [
+              clamp(Math.round(xCm), -110, spec.width_cm + 110),
+              clamp(Math.round(yCm), -165, -20),
+            ],
+            snapQueue: [],
+            snapIsSpot: false,
+          });
+        }
+        return;
+      }
+
+      if (!state.playerInCabin) {
+        if (
+          (state.phase === 'doors_open' || state.phase === 'boarding') &&
+          state.doorOpenProgress > 0.5 &&
+          yCm >= -5
+        ) {
+          const spot = state.lockedSpot ?? state.guidanceFrame?.incoming_spot;
+          if (spot && Math.hypot(xCm - spot.x_cm, yCm - spot.y_cm) <= 42) {
+            glideTo([spot.x_cm, spot.y_cm], true);
+            set({ playerFollowedRing: true });
+            return;
+          }
+          glideTo(
+            [
+              clamp(Math.round(xCm), 20, spec.width_cm - 20),
+              clamp(Math.round(yCm), 18, spec.depth_cm - 20),
+            ],
+            false,
+          );
+          return;
+        }
+        glideTo(
+          [
+            clamp(Math.round(xCm), -110, spec.width_cm + 110),
+            clamp(Math.round(yCm), -165, -20),
+          ],
+          false,
+        );
+        return;
+      }
+
+      const playerShift = state.guidanceFrame?.shift_assignments.find(
+        (a) => a.rider_id === 'player',
+      );
+      if (
+        playerShift &&
+        Math.hypot(xCm - playerShift.to_xy[0], yCm - playerShift.to_xy[1]) <= 45
+      ) {
+        glideTo(playerShift.to_xy, true);
+        set({ playerFollowedRing: true, midShiftFollowed: true });
+        return;
+      }
+      glideTo(
+        [
+          clamp(Math.round(xCm), 20, spec.width_cm - 20),
+          clamp(Math.round(yCm), 16, spec.depth_cm - 20),
+        ],
+        false,
+      );
+    },
+
     dismissToast: () => set({ operatorToast: null }),
     showToast: (message, durationMs = 4200) => {
       set({ operatorToast: { message, expiresAt: Date.now() + durationMs } });
     },
 
     recomputeGuidance: () => {
+      if (live) return;
       const state = get();
       const { adapter, inputMode, setLastLatency } = useNetworkStore.getState();
 
@@ -2182,7 +2406,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     tickSimulation: (dt) => {
       const state = get();
-      if (state.paused) return;
+      if (state.paused || (live && (state.restartPending || useNetworkStore.getState().connectionStatus !== 'live_sim'))) return;
       const clampedDt = Math.min(0.08, Math.max(0.001, dt));
       simulatePhase(clampedDt);
       stepLoop(clampedDt);
@@ -2194,6 +2418,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         const spec = getLiftSpec(state.liftType);
         const doorCX = Math.round((spec.door_x_min_cm + spec.door_x_max_cm) / 2);
 
+        if (live && (action.kind === 'inject_event' || action.kind === 'pause')) {
+          state.showToast('FastAPI v1 does not support this operator command');
+          return;
+        }
         switch (action.kind) {
           case 'force_scenario':
             state.startNewRun({
@@ -2202,6 +2430,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
               persona: action.persona,
               startFloor: action.startFloor,
               complianceRate: state.complianceRate,
+              preferMission: action.preferMission,
             });
             state.showToast(`Operator loaded scenario: ${action.scenarioId.replace(/_/g, ' ')}`);
             break;
@@ -2323,7 +2552,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     loadBacktestDataset: async () => {
-      if (get().backtest) return;
+      if (live || get().backtest) return;
       const { adapter } = useNetworkStore.getState();
       const dataset = await adapter.fetchBacktestDataset();
       set({ backtest: dataset });
@@ -2331,8 +2560,24 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     buildTelemetrySnapshot: (): DeviceTelemetry => {
       const s = get();
-      const { inputMode } = useNetworkStore.getState();
+      const { inputMode, connectionStatus, sessionId, lastSolverLatencyMs } = useNetworkStore.getState();
+      const vision = useVision.getState();
       const arch = personaToArchetype(s.playerPersona);
+      const qwenDetection: DeviceTelemetry['qwenDetection'] = vision.result
+        ? {
+            ...vision.result,
+            applied_clearance_cm: vision.applied,
+            latency_ms: vision.result.latency_ms ?? Math.round(vision.elapsed * 1000),
+          }
+        : null;
+      const backendStatus: DeviceTelemetry['backendStatus'] =
+        connectionStatus === 'live_sim'
+          ? 'live_sim'
+          : connectionStatus === 'connecting'
+            ? 'connecting'
+            : connectionStatus === 'disconnected'
+              ? 'disconnected'
+              : 'local_engine';
       const kind = deriveNextAction(s);
       const loopHint =
         s.phase === 'mid_ride_shift' && s.activeStopEvent
@@ -2350,6 +2595,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         deviceId: s.deviceId,
         deviceName: s.deviceName,
         mode: s.deviceMode,
+        backendStatus,
+        backendSessionId: connectionStatus === 'live_sim' && sessionId ? sessionId : undefined,
+        solverLatencyMs: lastSolverLatencyMs,
         connectedAt: Date.now(),
         updatedAt: Date.now(),
         fps: s.fps,
@@ -2397,6 +2645,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           exit_lane_clear: true,
         },
         activeHint: s.operatorToast?.message ?? s.activeBypassEvent?.headline ?? loopHint,
+        qwenDetection,
       };
     },
 

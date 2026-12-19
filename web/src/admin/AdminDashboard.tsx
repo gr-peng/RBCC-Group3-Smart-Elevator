@@ -13,19 +13,37 @@ import {
   Users,
 } from 'lucide-react';
 import { LocalRelayAdapter } from '../services/sync/localRelayAdapter';
+import {
+  backendSessionToTelemetry,
+  fetchBackendStatus,
+  type BackendHealthSnapshot,
+} from '../services/backend/adminBackendMonitor';
+import { isHostedLive } from '../services/backend/notebook';
+import { SCENARIO_CATALOG } from '../engine/scenarioGenerator';
 import { useFleetStore } from '../store/useFleetStore';
-import type { AdminCommandAction } from '../types/fleet';
+import type { ScenarioId } from '../types/contract';
+import type { AdminCommandAction, FleetDeviceRecord } from '../types/fleet';
 import { DeviceCard } from './DeviceCard';
 import { FleetControlsDrawer } from './FleetControlsDrawer';
 import { SpectatorModal } from './SpectatorModal';
 import { QrJoinModal } from './QrJoinModal';
 import { FleetSimulator } from './FleetSimulator';
+import { QwenVisionPanel } from './QwenVisionPanel';
 
 export const AdminDashboard: React.FC = () => {
   const relayRef = useRef<LocalRelayAdapter | null>(null);
   const simRef = useRef<FleetSimulator | null>(null);
   const [showQr, setShowQr] = useState(false);
   const [milestoneFilter, setMilestoneFilter] = useState<'ALL' | 'S1' | 'S2.1' | 'S2.2' | 'S3'>('ALL');
+  const [scenarioFilter, setScenarioFilter] = useState<'ALL' | ScenarioId>('ALL');
+  const [backendHealth, setBackendHealth] = useState<BackendHealthSnapshot>({
+    online: false,
+    sessionCount: 0,
+    sessions: [],
+    detections: [],
+    cabinScans: [],
+    checkedAt: 0,
+  });
   const [pinAttempt, setPinAttempt] = useState('');
   const [pinError, setPinError] = useState(false);
 
@@ -51,6 +69,11 @@ export const AdminDashboard: React.FC = () => {
   const unlockWithPin = useFleetStore((s) => s.unlockWithPin);
   const recordCommandLog = useFleetStore((s) => s.recordCommandLog);
 
+  const refreshBackendStatus = async () => {
+    const snap = await fetchBackendStatus();
+    setBackendHealth(snap);
+  };
+
   // Connect Admin Dashboard to Vite `/ws/relay` + BroadcastChannel + Simulated Fleet Tick
   useEffect(() => {
     const relay = new LocalRelayAdapter();
@@ -74,7 +97,18 @@ export const AdminDashboard: React.FC = () => {
       pruneStaleDevices(15000);
     }, 250);
 
+    // Poll FastAPI backend health & direct room sessions every 2.5s
+    const abortCtrl = new AbortController();
+    const pollBackend = async () => {
+      const snap = await fetchBackendStatus(abortCtrl.signal);
+      if (!abortCtrl.signal.aborted) setBackendHealth(snap);
+    };
+    void pollBackend();
+    const backendTimer = window.setInterval(pollBackend, 2500);
+
     return () => {
+      abortCtrl.abort();
+      window.clearInterval(backendTimer);
       window.clearInterval(simTimer);
       relay.disconnect();
       relayRef.current = null;
@@ -82,14 +116,31 @@ export const AdminDashboard: React.FC = () => {
     };
   }, [applySnapshot, pruneStaleDevices, removeDevice, setTransport, updatePreview, upsertTelemetry]);
 
+  const directBackendRecords = useMemo<FleetDeviceRecord[]>(() => {
+    const relaySessionIds = new Set(
+      Object.values(devicesMap)
+        .map((d) => d.telemetry.backendSessionId)
+        .filter((id): id is string => Boolean(id)),
+    );
+    return backendHealth.sessions
+      .filter((s) => !relaySessionIds.has(s.session_id))
+      .map((s) => ({ telemetry: backendSessionToTelemetry(s), preview: null }));
+  }, [backendHealth.sessions, devicesMap]);
+
   const deviceList = useMemo(
     () =>
-      Object.values(devicesMap).sort((a, b) => a.telemetry.connectedAt - b.telemetry.connectedAt),
-    [devicesMap],
+      [...Object.values(devicesMap), ...directBackendRecords].sort(
+        (a, b) => a.telemetry.connectedAt - b.telemetry.connectedAt,
+      ),
+    [devicesMap, directBackendRecords],
   );
 
-  const selectedRecord = selectedDeviceId ? devicesMap[selectedDeviceId] : deviceList[0] ?? null;
-  const spectatingRecord = spectatingDeviceId ? devicesMap[spectatingDeviceId] : null;
+  const selectedRecord = selectedDeviceId
+    ? deviceList.find((d) => d.telemetry.deviceId === selectedDeviceId) ?? deviceList[0] ?? null
+    : deviceList[0] ?? null;
+  const spectatingRecord = spectatingDeviceId
+    ? deviceList.find((d) => d.telemetry.deviceId === spectatingDeviceId) ?? null
+    : null;
 
   const dispatchCommand = (targetDeviceId: string, action: AdminCommandAction) => {
     // Route to both real connected relay clients AND local simulated fleet bots
@@ -155,10 +206,19 @@ export const AdminDashboard: React.FC = () => {
       : 0;
   const totalSkippedStops = deviceList.reduce((acc, d) => acc + (d.telemetry.skippedStops ?? 0), 0);
   const totalTimeSavedSec = deviceList.reduce((acc, d) => acc + (d.telemetry.timeSavedSec ?? 0), 0);
-  const filteredDevices =
-    milestoneFilter === 'ALL'
-      ? deviceList
-      : deviceList.filter((d) => d.telemetry.milestoneTag === milestoneFilter);
+  const liveBackendCount = deviceList.filter((d) => d.telemetry.backendStatus === 'live_sim').length;
+  const scenarioCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const d of deviceList) {
+      counts[d.telemetry.scenarioId] = (counts[d.telemetry.scenarioId] ?? 0) + 1;
+    }
+    return counts;
+  }, [deviceList]);
+  const filteredDevices = deviceList.filter((d) => {
+    if (milestoneFilter !== 'ALL' && d.telemetry.milestoneTag !== milestoneFilter) return false;
+    if (scenarioFilter !== 'ALL' && d.telemetry.scenarioId !== scenarioFilter) return false;
+    return true;
+  });
   const hasSimBots = deviceList.some((d) => d.telemetry.isSimulated);
 
   // Optional Demo Day PIN Gate
@@ -231,9 +291,39 @@ export const AdminDashboard: React.FC = () => {
                 ? 'LOCAL MULTI-TAB SYNC'
                 : 'OFFLINE'}
           </span>
+          <span
+            className={`flex items-center gap-1.5 border px-2 py-0.5 font-mono text-[10px] font-bold ${
+              backendHealth.online
+                ? 'border-emerald-400/70 bg-emerald-950/70 text-emerald-300'
+                : 'border-concrete/30 bg-black/30 text-concrete/60'
+            }`}
+            title={
+              backendHealth.online
+                ? `FastAPI (${backendHealth.inputMode ?? 'sim'} / ${backendHealth.npcPolicy ?? 'rules'}) · Qwen: ${backendHealth.qwenState ?? 'idle'}`
+                : 'Start backend (python run_live.py) to enable FastAPI live sessions'
+            }
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                backendHealth.online ? 'bg-emerald-400' : 'bg-concrete/40'
+              }`}
+            />
+            {backendHealth.online
+              ? `FASTAPI · SIM ONLINE (${backendHealth.sessionCount} ${backendHealth.sessionCount === 1 ? 'room' : 'rooms'})`
+              : 'FASTAPI OFFLINE · LOCAL ONLY'}
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+          <a
+            href={isHostedLive ? '/' : '/?backend=live&ai=1'}
+            target="_blank"
+            rel="noreferrer"
+            className="swiss-btn flex items-center gap-1 bg-emerald-300 px-2.5 py-1 text-ink"
+            title="Open a new player tab connected to FastAPI + Qwen3-VL"
+          >
+            Open Live Player
+          </a>
           <button
             onClick={spawnSingleSim}
             className="swiss-btn flex items-center gap-1 bg-white px-2.5 py-1 text-ink"
@@ -294,6 +384,9 @@ export const AdminDashboard: React.FC = () => {
             GUIDED <strong className="ml-1 text-sm">{guidedCount}/{deviceList.length}</strong>
           </div>
           <div>
+            FASTAPI <strong className="ml-1 text-sm text-emerald-700">{liveBackendCount}/{deviceList.length}</strong>
+          </div>
+          <div>
             AVG OCC <strong className="ml-1 text-sm">{avgOccupancy}%</strong>
           </div>
           <div>
@@ -325,6 +418,20 @@ export const AdminDashboard: React.FC = () => {
             ))}
           </div>
 
+          <select
+            aria-label="Filter by scenario"
+            value={scenarioFilter}
+            onChange={(e) => setScenarioFilter(e.target.value as 'ALL' | ScenarioId)}
+            className="border border-ink bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold"
+          >
+            <option value="ALL">ALL {SCENARIO_CATALOG.length} SCENARIOS</option>
+            {SCENARIO_CATALOG.map((s) => (
+              <option key={s.id} value={s.id}>
+                [{s.milestoneTag}] {s.shortName} ({scenarioCounts[s.id] ?? 0})
+              </option>
+            ))}
+          </select>
+
           <div className="flex items-center gap-1">
             <span className="text-ink/60">VIEW:</span>
             <button
@@ -346,6 +453,40 @@ export const AdminDashboard: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* 14-SCENARIO COVERAGE & QUICK-FILTER STRIP */}
+      <div className="flex items-center gap-1.5 overflow-x-auto border-b border-ink/30 bg-concrete/70 px-4 py-1.5 font-mono text-[10px]">
+        <span className="shrink-0 font-bold text-ink/70">14 SCENARIOS:</span>
+        {SCENARIO_CATALOG.map((s) => {
+          const count = scenarioCounts[s.id] ?? 0;
+          const active = scenarioFilter === s.id;
+          return (
+            <button
+              key={s.id}
+              onClick={() => setScenarioFilter(active ? 'ALL' : s.id)}
+              title={`${s.name} — ${count} active device(s). Click to filter.`}
+              className={`shrink-0 border px-1.5 py-0.5 font-bold transition-colors ${
+                active
+                  ? 'border-ink bg-slatefloor text-signal'
+                  : count > 0
+                    ? 'border-emerald-700 bg-emerald-100 text-emerald-950'
+                    : 'border-ink/25 bg-white/80 text-ink/65 hover:border-ink'
+              }`}
+            >
+              {s.shortName}
+              {count > 0 && <span className="ml-1 font-extrabold">·{count}</span>}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* QWEN3-VL VISION & BOUNDING BOX MONITOR */}
+      <QwenVisionPanel
+        backendHealth={backendHealth}
+        selectedDevice={selectedRecord?.telemetry ?? null}
+        suspendWebGL={Boolean(spectatingRecord)}
+        onScanComplete={() => void refreshBackendStatus()}
+      />
 
       {/* MAIN SPLIT: LIVE MULTI-DEVICE WALL + RIGHT FLEET ORCHESTRATOR DRAWER */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -375,20 +516,35 @@ export const AdminDashboard: React.FC = () => {
                     Open Mobile VR Join QR
                   </button>
                   <a
+                    href={isHostedLive ? '/' : '/?backend=live&ai=1'}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="swiss-btn bg-emerald-300 px-4 py-2 text-xs font-bold text-ink"
+                  >
+                    Open Live Player (FastAPI + Qwen)
+                  </a>
+                  <a
                     href="/"
                     target="_blank"
                     rel="noreferrer"
                     className="swiss-btn bg-slatefloor px-4 py-2 text-xs font-bold text-signal"
                   >
-                    Open Player Tab (/)
+                    Open Local Player (/)
                   </a>
                 </div>
               </div>
             ) : filteredDevices.length === 0 ? (
               <div className="flex h-48 flex-col items-center justify-center border border-dashed border-ink/40 bg-white/70 p-6 text-center text-xs">
-                <div className="font-bold">No connected devices match Milestone {milestoneFilter}</div>
+                <div className="font-bold">
+                  No connected devices match current filter
+                  {milestoneFilter !== 'ALL' ? ` (Milestone ${milestoneFilter})` : ''}
+                  {scenarioFilter !== 'ALL' ? ` (${scenarioFilter})` : ''}
+                </div>
                 <button
-                  onClick={() => setMilestoneFilter('ALL')}
+                  onClick={() => {
+                    setMilestoneFilter('ALL');
+                    setScenarioFilter('ALL');
+                  }}
                   className="swiss-btn mt-2 bg-signal px-3 py-1 font-bold"
                 >
                   Show All Devices ({deviceList.length})
@@ -454,6 +610,7 @@ export const AdminDashboard: React.FC = () => {
       {spectatingRecord && (
         <SpectatorModal
           telemetry={spectatingRecord.telemetry}
+          fallbackDetection={backendHealth.detections[0] ?? null}
           onClose={() => setSpectatingDeviceId(null)}
           onSendCommand={(action) =>
             dispatchCommand(spectatingRecord.telemetry.deviceId, action)
@@ -461,7 +618,7 @@ export const AdminDashboard: React.FC = () => {
         />
       )}
 
-      {showQr && <QrJoinModal onClose={() => setShowQr(false)} />}
+      {showQr && <QrJoinModal onClose={() => setShowQr(false)} backendOnline={backendHealth.online} />}
     </div>
   );
 };

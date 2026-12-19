@@ -328,7 +328,7 @@ export const RiderAvatars: React.FC<RiderAvatarsProps> = React.memo(({
   playerYcm,
   playerYawRad,
 }) => {
-  const playerArchetype = personaToArchetype(playerPersona);
+  const playerArchetype = playerPersona === 'luggage' && document.documentElement.dataset.colab === 'true' ? 'luggage' : personaToArchetype(playerPersona);
   const [px, , pz] = cmToThree(playerXcm, playerYcm, spec);
 
   return (

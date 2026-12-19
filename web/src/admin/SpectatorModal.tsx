@@ -5,8 +5,9 @@ import * as THREE from 'three';
 import { Camera, Compass, Eye, RotateCcw, Send, X } from 'lucide-react';
 import { getLiftSpec, LIFT_CLASS_LIST, type LiftClassId } from '../engine/liftSpecs';
 import { cmToThree } from '../types/contract';
-import type { AdminCommandAction, CameraMode, DeviceTelemetry } from '../types/fleet';
+import type { AdminCommandAction, CameraMode, DeviceTelemetry, QwenDetectionTelemetry } from '../types/fleet';
 import { ElevatorWorld } from '../scene/ElevatorWorld';
+import { BoundingBoxPreview } from './QwenVisionPanel';
 
 interface SpectatorCameraSyncProps {
   telemetry: DeviceTelemetry;
@@ -52,6 +53,7 @@ const SpectatorCameraSync: React.FC<SpectatorCameraSyncProps> = ({ telemetry, vi
 
 interface SpectatorModalProps {
   telemetry: DeviceTelemetry;
+  fallbackDetection?: QwenDetectionTelemetry | null;
   onClose: () => void;
   onSendCommand: (action: AdminCommandAction) => void;
 }
@@ -63,9 +65,11 @@ interface SpectatorModalProps {
  */
 export const SpectatorModal: React.FC<SpectatorModalProps> = ({
   telemetry,
+  fallbackDetection = null,
   onClose,
   onSendCommand,
 }) => {
+  const activeDetection = telemetry.qwenDetection ?? fallbackDetection;
   const [viewMode, setViewMode] = useState<CameraMode>(() =>
     telemetry.scenarioId === 'skip_empty_lobby' || telemetry.scenarioId === 'truly_full_wait_next'
       ? 'cutaway'
@@ -222,6 +226,18 @@ export const SpectatorModal: React.FC<SpectatorModalProps> = ({
                 {telemetry.milestoneTag}
               </div>
             )}
+            <div
+              className={`border border-black px-2.5 py-1 font-bold ${
+                telemetry.backendStatus === 'live_sim'
+                  ? 'bg-emerald-950/90 text-emerald-300'
+                  : 'bg-slatefloor/90 text-concrete/80'
+              }`}
+            >
+              {telemetry.backendStatus === 'live_sim' ? 'FASTAPI' : 'LOCAL'}
+              {typeof telemetry.solverLatencyMs === 'number' && telemetry.solverLatencyMs > 0
+                ? ` · ${telemetry.solverLatencyMs.toFixed(1)}ms`
+                : ''}
+            </div>
             <div className="border border-black bg-slatefloor/90 px-2.5 py-1 text-signal">
               STATUS: <strong>{telemetry.lobbyStatus}</strong>
             </div>
@@ -248,6 +264,17 @@ export const SpectatorModal: React.FC<SpectatorModalProps> = ({
               SCORE: <strong>{telemetry.spaceScore}</strong>
             </div>
           </div>
+
+          {/* Compact Qwen3-VL Bounding Box Mini-Overlay inside Spectator */}
+          {activeDetection && (
+            <div className="pointer-events-none absolute bottom-4 right-4 z-10 border-2 border-ink bg-slatefloor/95 p-1.5 shadow-[4px_4px_0_#000]">
+              <div className="mb-1 flex items-center justify-between gap-2 font-mono text-[9px] font-bold text-emerald-300">
+                <span>{activeDetection.provider === 'qwen' ? 'QWEN3-VL BBOX' : 'FALLBACK BOX'}</span>
+                {activeDetection.latency_ms ? <span>{activeDetection.latency_ms}ms</span> : null}
+              </div>
+              <BoundingBoxPreview detection={activeDetection} size="sm" />
+            </div>
+          )}
 
           {/* Live AI / JEV / External Camera Decision Card inside Spectator */}
           {telemetry.activeBypassEvent && (
@@ -282,7 +309,8 @@ export const SpectatorModal: React.FC<SpectatorModalProps> = ({
               onClick={() =>
                 onSendCommand({ kind: 'set_guidance', enabled: !telemetry.guidanceEnabled })
               }
-              className={`swiss-btn px-2.5 py-1 font-bold ${
+              disabled={Boolean(telemetry.isBackendDirect)}
+              className={`swiss-btn px-2.5 py-1 font-bold disabled:opacity-40 ${
                 telemetry.guidanceEnabled ? 'bg-signal text-ink' : 'bg-white text-ink'
               }`}
             >
@@ -291,10 +319,11 @@ export const SpectatorModal: React.FC<SpectatorModalProps> = ({
 
             <select
               value={telemetry.liftType}
+              disabled={Boolean(telemetry.isBackendDirect)}
               onChange={(e) =>
                 onSendCommand({ kind: 'set_lift_class', liftType: e.target.value as LiftClassId })
               }
-              className="border border-ink bg-white px-2 py-1 font-bold"
+              className="border border-ink bg-white px-2 py-1 font-bold disabled:opacity-40"
             >
               {LIFT_CLASS_LIST.map((l) => (
                 <option key={l.id} value={l.id}>
@@ -305,25 +334,44 @@ export const SpectatorModal: React.FC<SpectatorModalProps> = ({
 
             <button
               onClick={() => onSendCommand({ kind: 'inject_event', eventType: 'wheelchair_pickup' })}
-              className="swiss-btn bg-white px-2.5 py-1 font-bold hover:bg-signal"
+              disabled={telemetry.backendStatus === 'live_sim' || Boolean(telemetry.isBackendDirect)}
+              title={
+                telemetry.backendStatus === 'live_sim'
+                  ? 'Mid-ride obstacle injection is only supported in local simulation mode'
+                  : 'Inject Wheelchair Pickup'
+              }
+              className="swiss-btn bg-white px-2.5 py-1 font-bold hover:bg-signal disabled:cursor-not-allowed disabled:opacity-35"
             >
               + Wheelchair
             </button>
             <button
               onClick={() => onSendCommand({ kind: 'inject_event', eventType: 'stroller_pickup' })}
-              className="swiss-btn bg-white px-2.5 py-1 font-bold hover:bg-signal"
+              disabled={telemetry.backendStatus === 'live_sim' || Boolean(telemetry.isBackendDirect)}
+              title={
+                telemetry.backendStatus === 'live_sim'
+                  ? 'Mid-ride obstacle injection is only supported in local simulation mode'
+                  : 'Inject Baby Stroller Pickup'
+              }
+              className="swiss-btn bg-white px-2.5 py-1 font-bold hover:bg-signal disabled:cursor-not-allowed disabled:opacity-35"
             >
               + Stroller
             </button>
             <button
               onClick={() => onSendCommand({ kind: 'inject_event', eventType: 'trapped_exit' })}
-              className="swiss-btn bg-white px-2.5 py-1 font-bold hover:bg-signal"
+              disabled={telemetry.backendStatus === 'live_sim' || Boolean(telemetry.isBackendDirect)}
+              title={
+                telemetry.backendStatus === 'live_sim'
+                  ? 'Mid-ride obstacle injection is only supported in local simulation mode'
+                  : 'Inject Back-Row Exit'
+              }
+              className="swiss-btn bg-white px-2.5 py-1 font-bold hover:bg-signal disabled:cursor-not-allowed disabled:opacity-35"
             >
               + Back-Row Exit
             </button>
             <button
               onClick={() => onSendCommand({ kind: 'new_run' })}
-              className="swiss-btn flex items-center gap-1 bg-white px-2.5 py-1 font-bold"
+              disabled={Boolean(telemetry.isBackendDirect)}
+              className="swiss-btn flex items-center gap-1 bg-white px-2.5 py-1 font-bold disabled:opacity-40"
             >
               <RotateCcw className="h-3 w-3" />
               Reset

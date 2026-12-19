@@ -1,5 +1,6 @@
 """One authoritative ride. Wall time is supplied by the WS hub for deterministic replay."""
 import math
+from milestones import bypass
 import time
 from config import LIFTS, body
 from schemas import Control, Hall, Rider, Scenario, Solve
@@ -34,7 +35,10 @@ class Game:
         self.distance = 0
         self.waited = False
         self.round = None
-        self.showcase = False
+        self.showcase = self.demo = False
+        self.mission = None
+        self.decisions = []
+        self.external_lobby = "idle"
         self.pickup_extra = 0
         self.comparison = None
         self.hold = 0.
@@ -59,25 +63,42 @@ class Game:
             opts = Scenario(seed=event.seed if event.seed is not None else self.seed,
                             scenario_id=event.scenario_id or self.case or 1,
                             lift_type=event.lift_type or self.lift,
-                            persona=event.request_type, compliance_rate=self.rate, showcase=event.showcase)
+                            persona=event.request_type, compliance_rate=self.rate, showcase=event.showcase, mission=event.mission)
             if opts.lift_type and opts.lift_type not in FITS[opts.scenario_id-1]:
                 raise ValueError("Unsupported lift and scenario pair")
             # Direct calls can also start from lower floors.
             spec = scenario(opts.model_copy(update={"floor":event.floor}))
             self.round = spec
             self.showcase = event.showcase
-            self.pickup_extra = event.pickup_extra_cm if event.showcase else 0
+            self.mission = event.mission
+            self.demo = bool(self.showcase or self.mission)
+            self.decisions = []
+            self.external_lobby = "waiting" if self.mission == "skip_empty_lobby" else "idle"
+            self.pickup_extra = event.pickup_extra_cm if self.demo else 0
             self.comparison = None
             self.hold = 0.
             self.cabin = LIFTS[spec["lift_type"]]
             self.floor, self.target_floor = event.floor, 1
             self.kind, self.extra = event.request_type, event.extra_clearance_cm
             self.people = {a["id"]:Rider(**a) for a in spec["riders"]}
+            if self.mission == "vienna_door_hog":
+                self.people["npc_1"].extra_clearance_cm = self.pickup_extra
+            if self.mission:
+                for rider in self.people.values():
+                    rider.compliant = compliance(spec["seed"], rider, self.rate)
             self.stops = list(spec["stops"])
             self.waited = False
             self.distance, self.log, self.serial = 0., [], 0
             self.yaw = self.pitch = 0
             self.walk = None
+            if spec.get("spawn"):
+                x, y = spec["spawn"]
+                self.people["player"] = Rider(id="player", x_cm=x, y_cm=y)
+                self.queue, self.exiting = [], []
+                self.yaw = math.pi
+                self.travel()
+                self.remaining = 2.5
+                return
             self.prepare([], ["player"])
             if body(self.kind,self.extra).lane > self.cabin.door:
                 self.replan()
@@ -126,8 +147,8 @@ class Game:
         self.queue = list(queue)
         self.phase = "pre_arrival"
         self.remaining = 8. if self.current_kind() == "elderly" else 6.
-        if self.showcase:
-            self.remaining = 2.5
+        if self.demo:
+            self.remaining = 3.5 if self.mission else 2.5
         self.start_task()
 
     def start_task(self):
@@ -154,6 +175,8 @@ class Game:
         return self.pickup_extra if self.current_kind() == "luggage" else 0
 
     def trip_plan(self, req):
+        if self.mission == "vienna_door_hog" and self.queue == ["player"]:
+            return solve(req, entry_spot=(90, 35))
         if self.showcase and self.queue == ["player"]:
             # Both experimental arms enter at the same place, just inside the sill.
             return solve(req, entry_spot=(self.cabin.width / 2, 35))
@@ -178,7 +201,7 @@ class Game:
         return plan
 
     def player_cue(self):
-        return self.showcase and self.plan and any(
+        return self.demo and self.plan and any(
             s["rider_id"] == "player" for s in self.plan["shift_assignments"])
 
     def replan(self):
@@ -205,7 +228,7 @@ class Game:
                 return
         self.moves = {s["rider_id"]:s for s in shifts if s["rider_id"]!="player"}
         self.duration = max([s["shift_cm"]/self.people[i].shape.speed for i,s in self.moves.items()] or [.01])
-        if self.showcase and self.moves:
+        if self.demo and self.moves:
             self.duration = max(self.duration, 1.5)
         self.progress = 0.
 
@@ -225,7 +248,7 @@ class Game:
 
     def approaching(self):
         # Keep the waiting parent to the side of the exiting traveler.
-        x = self.cabin.width/2 if self.floor == 7 else self.cabin.width-15
+        x = self.cabin.width/2 if self.mission or self.floor == 7 else self.cabin.width-15
         return Rider(id=f"pickup_{self.serial+1}", persona=self.queue[0], x_cm=x, y_cm=-115,
                      destination=4 if self.floor == 7 else 1,
                      extra_clearance_cm=self.pickup_extra if self.queue[0] == "luggage" else 0)
@@ -235,9 +258,9 @@ class Game:
         if self.exiting:
             i = self.exiting[0]
             path.reverse()
-            if self.showcase:
+            if self.demo:
                 path.append((path[-1][0],-140))
-        elif self.showcase:
+        elif self.demo:
             a = self.approaching()
             self.serial += 1
             i = a.id
@@ -256,7 +279,7 @@ class Game:
     def walk_step(self, dt):
         i, path = self.walk
         a = self.people[i]
-        budget = dt*(58 if self.showcase else a.shape.speed)
+        budget = dt*(58 if self.demo else a.shape.speed)
         while path and budget > 0:
             p,q = a.xy,path[0]
             d = math.dist(p,q)
@@ -276,7 +299,7 @@ class Game:
                 outcome = "boarded"
             self.log.append(dict(floor=self.floor, id=i, kind=a.persona, result=outcome))
             self.walk = None
-            if self.showcase:
+            if self.demo:
                 self.hold = .6 if self.queue else 1.4
             self.start_task()
 
@@ -292,6 +315,8 @@ class Game:
                     self.phase = "arrived"
                 elif self.stops and self.floor == self.stops[0]["floor"]:
                     stop = self.stops.pop(0)
+                    if self.mission and bypass(self, stop):
+                        return
                     self.prepare(stop["exiting"],stop["boarding"])
                     if self.queue or self.exiting:
                         self.replan()
@@ -329,7 +354,7 @@ class Game:
                 return
             self.phase = "exchange" if "player" in self.people else "boarding"
             self.grace = 5.
-            if self.showcase and self.phase == "exchange":
+            if self.demo and self.phase == "exchange":
                 self.hold = 1.1  # let the doors finish opening
                 return
         if self.phase == "boarding" and status == "FULL":
@@ -391,7 +416,16 @@ class Game:
                  player_view=dict(yaw_rad=self.yaw,pitch_rad=self.pitch),
                  telemetry=dict(npc_shift_cm=round(self.distance,1), boarded_first_car=(
                      not self.waited if "player" in self.people else None), events=list(self.log)))
-        if self.showcase:
+        if self.mission:
+            f.update(mission=self.mission, decisions=list(self.decisions), external_lobby=self.external_lobby)
+            if self.mission == "s1_no_intervention" and not f["shift_assignments"] and f["lobby_status"] == "CLEAR":
+                f.update(intervention_mode="standby_no_intervention", incoming_spot=None, clear_corridor_poly=[])
+            if self.external_lobby == "waiting":
+                # Walk out of the simulated waiting zone before the F8 decision.
+                x = 80 if self.floor == 10 else 80 + 240 * (1 - self.remaining)
+                if x < 300:
+                    f["riders"].append(Rider(id="caller", x_cm=x, y_cm=-100).wire("wait"))
+        if self.demo:
             f["comparison"] = self.comparison
             if self.player_cue():
                 # Do not show the incoming rider's target over the player's ring.

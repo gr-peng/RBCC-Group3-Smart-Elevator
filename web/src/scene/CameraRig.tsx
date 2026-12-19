@@ -194,8 +194,10 @@ export const CameraRig: React.FC<CameraRigProps> = ({
     ) {
       const span = Math.max(spec.width_cm, spec.depth_cm) / 100;
       if (mode === 'cutaway') {
-        camera.position.set(-span * 1.45, span * 1.45 + 0.5, span * 1.55);
-        camera.lookAt(0, 0.75, 0.2);
+        if (document.documentElement.dataset.colab && store.scenario.id === 'two_way_exchange' && store.liftType === 'large')
+          camera.position.set(-span * .65, span * 1.6 + .5, span * 1.92);
+        else camera.position.set(-span * 1.45, span * 1.45 + 0.5, span * 1.55);
+        camera.lookAt(0, 0.75, document.documentElement.dataset.colab ? .48 : .2);
       } else if (mode === 'overhead_tof') {
         camera.position.set(0, span * 1.95 + 1.15, 0.01);
         camera.lookAt(0, 0, 0);

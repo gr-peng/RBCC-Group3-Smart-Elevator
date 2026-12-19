@@ -49,6 +49,7 @@ export interface ElevatorWorldProps {
   playerInCabin?: boolean;
   einkPassByMode?: boolean;
   forceShowPlayerAvatar?: boolean;
+  vrGazeActive?: boolean;
   onSelectHallRequest?: (req: HallRequestType) => void;
   onPressHallCall?: () => void;
   onPressInteriorFloor?: (floor: number) => void;
@@ -150,6 +151,7 @@ export const ElevatorWorld: React.FC<ElevatorWorldProps> = React.memo(({
   playerInCabin,
   einkPassByMode = false,
   forceShowPlayerAvatar = false,
+  vrGazeActive = false,
   onSelectHallRequest = NOOP,
   onPressHallCall = NOOP,
   onPressInteriorFloor = NOOP,
@@ -195,6 +197,20 @@ export const ElevatorWorld: React.FC<ElevatorWorldProps> = React.memo(({
           copStatusBanner={copStatusBanner}
           standbyNoIntervention={standbyNoIntervention}
           einkPassByMode={einkPassByMode}
+          phase={phase}
+          doorOpenProgress={doorOpenProgress}
+          guidanceEnabled={guidanceEnabled}
+          riders={inCabinRiders}
+          shiftAssignments={shiftAssignments}
+          incomingSpot={incomingSpot}
+          clearCorridorPoly={clearCorridorPoly}
+          exitCorridorPoly={exitCorridorPoly}
+          playerXcm={playerXcm}
+          playerYcm={playerYcm}
+          playerYawRad={playerYawRad}
+          playerInCabin={effectivePlayerInCabin}
+          standbyQuiet={standbyQuiet}
+          onClickSpot={onClickSpot}
           section="cabin"
           onSelectHallRequest={onSelectHallRequest}
           onPressHallCall={onPressHallCall}
@@ -213,6 +229,9 @@ export const ElevatorWorld: React.FC<ElevatorWorldProps> = React.memo(({
           privacyBlobGrid={privacyBlobGrid}
           cameraMode={cameraMode}
           standbyQuiet={standbyQuiet}
+          vrGazeActive={vrGazeActive}
+          phase={phase}
+          playerInCabin={effectivePlayerInCabin}
           onClickSpot={onClickSpot}
         />
 
@@ -251,6 +270,20 @@ export const ElevatorWorld: React.FC<ElevatorWorldProps> = React.memo(({
         copStatusBanner={copStatusBanner}
         standbyNoIntervention={standbyNoIntervention}
         einkPassByMode={einkPassByMode}
+        phase={phase}
+        doorOpenProgress={doorOpenProgress}
+        guidanceEnabled={guidanceEnabled}
+        riders={riders}
+        shiftAssignments={shiftAssignments}
+        incomingSpot={incomingSpot}
+        clearCorridorPoly={clearCorridorPoly}
+        exitCorridorPoly={exitCorridorPoly}
+        playerXcm={playerXcm}
+        playerYcm={playerYcm}
+        playerYawRad={playerYawRad}
+        playerInCabin={effectivePlayerInCabin}
+        standbyQuiet={standbyQuiet}
+        onClickSpot={onClickSpot}
         section="lobby"
         onSelectHallRequest={onSelectHallRequest}
         onPressHallCall={onPressHallCall}

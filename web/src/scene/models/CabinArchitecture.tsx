@@ -477,7 +477,7 @@ export const CabinArchitecture: React.FC<CabinArchitectureProps> = React.memo(({
   return (
     <group name="cabin-architecture">
       {/* Dark Architectural Basalt / Slate Floor Slab (#161618) */}
-      <mesh position={[0, -0.04, 0]} material={mats.slateFloor}>
+      <mesh position={[0, -0.04, 0]} material={mats.slateFloor} userData={{ vrWalkableFloor: 'cabin' }}>
         <boxGeometry args={[W + 0.08, 0.08, D + 0.08]} />
       </mesh>
 

@@ -44,6 +44,8 @@ export const DeviceCard: React.FC<DeviceCardProps> = ({
     setEditingName(false);
   };
 
+  const isLiveBackend = telemetry.backendStatus === 'live_sim';
+  const isReadOnlyDirect = Boolean(telemetry.isBackendDirect);
   const modeBadge =
     telemetry.mode === 'mobile-vr-stereo' || telemetry.mode === 'mobile-webxr'
       ? 'VR'
@@ -79,6 +81,25 @@ export const DeviceCard: React.FC<DeviceCardProps> = ({
               {telemetry.milestoneTag}
             </span>
           )}
+          <span
+            className={`border px-1 py-0.5 font-mono text-[9px] font-bold ${
+              isLiveBackend
+                ? 'border-emerald-700 bg-emerald-200 text-emerald-950'
+                : 'border-ink/25 bg-slatefloor/10 text-ink/70'
+            }`}
+            title={
+              isReadOnlyDirect
+                ? `Read-only FastAPI room (${telemetry.backendSessionId})`
+                : isLiveBackend
+                  ? `FastAPI live session (${telemetry.backendSessionId ?? 'connected'})`
+                  : 'Local browser simulation'
+            }
+          >
+            {isLiveBackend ? 'FASTAPI' : 'LOCAL'}
+            {typeof telemetry.solverLatencyMs === 'number' && telemetry.solverLatencyMs > 0
+              ? ` ${telemetry.solverLatencyMs.toFixed(1)}ms`
+              : ''}
+          </span>
 
           {editingName ? (
             <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
@@ -222,6 +243,25 @@ export const DeviceCard: React.FC<DeviceCardProps> = ({
         </div>
       ) : null}
 
+      {/* Qwen3-VL Detection Summary Strip */}
+      {telemetry.qwenDetection && (
+        <div className="flex items-center justify-between gap-2 border-t border-ink/30 bg-emerald-950 px-2.5 py-1 font-mono text-[9px] text-emerald-200">
+          <span className="truncate font-bold">
+            {telemetry.qwenDetection.provider === 'qwen' ? 'QWEN3-VL' : 'FALLBACK'} ·{' '}
+            {telemetry.qwenDetection.object_label}
+            {typeof telemetry.qwenDetection.confidence === 'number'
+              ? ` ${Math.round(telemetry.qwenDetection.confidence * 100)}%`
+              : ''}
+            {telemetry.qwenDetection.bbox_2d
+              ? ` [${telemetry.qwenDetection.bbox_2d.join(',')}]`
+              : ''}
+          </span>
+          <span className="shrink-0 font-bold text-signal">
+            +{telemetry.qwenDetection.extra_clearance_cm}cm
+          </span>
+        </div>
+      )}
+
       {/* Telemetry Summary Strip */}
       <div className="flex items-center justify-between border-t border-ink/20 px-2.5 py-1.5 text-[11px]">
         <div className="min-w-0 truncate">
@@ -257,7 +297,13 @@ export const DeviceCard: React.FC<DeviceCardProps> = ({
         </button>
         <button
           onClick={() => onSendCommand({ kind: 'set_guidance', enabled: !telemetry.guidanceEnabled })}
-          className={`border-l border-ink py-1.5 ${
+          disabled={isReadOnlyDirect}
+          title={
+            isReadOnlyDirect
+              ? 'Read-only FastAPI room (no /ws/relay player tab attached)'
+              : 'Toggle Space Matters Guidance'
+          }
+          className={`border-l border-ink py-1.5 disabled:opacity-40 ${
             telemetry.guidanceEnabled ? 'bg-slatefloor text-signal' : 'bg-white text-ink'
           }`}
         >
@@ -265,15 +311,25 @@ export const DeviceCard: React.FC<DeviceCardProps> = ({
         </button>
         <button
           onClick={() => onSendCommand({ kind: 'pause', paused: !telemetry.paused })}
-          className="flex items-center justify-center border-l border-ink bg-white py-1.5 hover:bg-black/5"
-          title="Pause or Resume player"
+          disabled={isLiveBackend || isReadOnlyDirect}
+          className="flex items-center justify-center border-l border-ink bg-white py-1.5 hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-35"
+          title={
+            isLiveBackend || isReadOnlyDirect
+              ? 'Pause is only available in local simulation mode'
+              : 'Pause or Resume player'
+          }
         >
           {telemetry.paused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
         </button>
         <button
           onClick={() => onSendCommand({ kind: 'new_run' })}
-          className="flex items-center justify-center gap-1 border-l border-ink bg-white py-1.5 hover:bg-black/5"
-          title="Force New Run on this device"
+          disabled={isReadOnlyDirect}
+          className="flex items-center justify-center gap-1 border-l border-ink bg-white py-1.5 hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-35"
+          title={
+            isReadOnlyDirect
+              ? 'Reset requires a /ws/relay player tab'
+              : 'Force New Run on this device'
+          }
         >
           <RotateCcw className="h-3 w-3" />
           Reset

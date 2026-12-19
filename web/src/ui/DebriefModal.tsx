@@ -1,3 +1,7 @@
+import { MissionMenu } from './MissionMenu';
+import { LaneComparison } from './VisionPanel';
+import { useVision } from '../services/backend/notebook';
+import { useNetworkStore } from '../store/useNetworkStore';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Bar,
@@ -28,6 +32,8 @@ interface DebriefModalProps {
 }
 
 export const DebriefModal: React.FC<DebriefModalProps> = ({ onClose }) => {
+  const live = useNetworkStore(s => s.preferLiveBackend);
+  const currentFloor = useGameStore(s => s.currentFloor);
   const phase = useGameStore((s) => s.phase);
   const scenario = useGameStore((s) => s.scenario);
   const liftType = useGameStore((s) => s.liftType);
@@ -37,6 +43,7 @@ export const DebriefModal: React.FC<DebriefModalProps> = ({ onClose }) => {
   const debrief = useGameStore((s) => s.debrief);
   const backtest = useGameStore((s) => s.backtest);
   const autoLoopEnabled = useGameStore((s) => s.autoLoopEnabled);
+  const showcase = useVision(s => s.showcase);
   const debriefAutoRestartSec = useGameStore((s) => s.debriefAutoRestartSec);
   const restartTotalSec = useGameStore((s) => s.restartTotalSec);
   const autoRestartPaused = useGameStore((s) => s.autoRestartPaused);
@@ -136,7 +143,7 @@ export const DebriefModal: React.FC<DebriefModalProps> = ({ onClose }) => {
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 font-mono text-[11px] font-bold text-signal">
               <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-              ARRIVED FLOOR 01 · {spec.shortLabel.toUpperCase()}
+              ARRIVED FLOOR {String(currentFloor).padStart(2, '0')} · {spec.shortLabel.toUpperCase()}
             </div>
             <h2 className="mt-1 text-lg font-bold leading-snug tracking-tight sm:text-xl">
               {debrief?.headline ?? def.takeaway}
@@ -174,20 +181,21 @@ export const DebriefModal: React.FC<DebriefModalProps> = ({ onClose }) => {
                 <div className="mb-1 flex items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 font-mono text-[11px] font-bold text-ink/70">
                     <Sparkles className="h-3.5 w-3.5" />
-                    SPATIAL DEBRIEF
+                    {live ? 'TRIP DATA · ' + (debrief?.provider === 'qwen' ? 'QWEN TIP' : 'RULES') : 'SPATIAL DEBRIEF'}
                   </span>
-                  <button
+                  {!live && <button
                     type="button"
                     onClick={openBenchmark}
                     className="sm-btn flex items-center gap-1.5 border border-ink bg-concrete px-2.5 py-1 font-mono text-[11px] font-bold text-ink hover:bg-signal"
                   >
                     <BarChart3 className="h-3.5 w-3.5" />
                     500-Trial Benchmark
-                  </button>
+                  </button>}
                 </div>
                 <p className="text-[14px] leading-relaxed text-ink">
                   {debrief?.summary ?? def.takeaway}
                 </p>
+                {showcase && <LaneComparison />}
               </div>
 
               {/* Compact 4-Stat Metric Strip */}
@@ -210,10 +218,10 @@ export const DebriefModal: React.FC<DebriefModalProps> = ({ onClose }) => {
                   </div>
                 </div>
                 <div className="border border-ink bg-white p-2.5">
-                  <div className="font-mono text-[10px] font-bold text-ink/55">SPACING GAIN</div>
+                  <div className="font-mono text-[10px] font-bold text-ink/55">{live ? 'NPC SHIFT' : 'SPACING GAIN'}</div>
                   <div className="mt-1 font-mono text-[13px] font-bold leading-tight tabular-nums">
-                    {spacingGain >= 0 ? '+' : ''}
-                    {spacingGain.toFixed(1)} cm
+                    {live ? (debrief?.shift_cm ?? 0).toFixed(1) :
+                      (spacingGain >= 0 ? '+' : '') + spacingGain.toFixed(1)} cm
                   </div>
                 </div>
                 <div className="border border-ink bg-white p-2.5">
@@ -336,6 +344,7 @@ export const DebriefModal: React.FC<DebriefModalProps> = ({ onClose }) => {
             </div>
           )}
 
+          {live && <MissionMenu inline />}
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
             <div className="font-mono text-[12px] text-ink/75 tabular-nums">
               {!autoLoopEnabled
@@ -373,7 +382,7 @@ export const DebriefModal: React.FC<DebriefModalProps> = ({ onClose }) => {
                 onClick={() => restartNow()}
                 className="sm-btn sm-action flex items-center gap-2 px-4 py-2 text-[13px] font-bold text-ink"
               >
-                <span>Next Ride Now</span>
+                <span>{showcase ? 'Replay setup' : 'Next Ride Now'}</span>
                 <ArrowRight className="h-4 w-4" />
               </button>
             </div>

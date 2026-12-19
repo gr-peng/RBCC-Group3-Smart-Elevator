@@ -19,12 +19,12 @@ def solve(req, *, entry_spot=None):
     path = check_corridor(c, others, kind, b, edt, end or entry_spot, req.guidance_enabled)
     clear_now = bool(path)
     shifts = []
-    if not path and req.guidance_enabled and entry_spot is None:
-        plan = solve_shifts(c, others, kind, b, end, leaving)
+    if not path and req.guidance_enabled:
+        plan = solve_shifts(c, others, kind, b, end or entry_spot, leaving)
         if plan:
             targets = {a.id:q for a,q in plan}
             projected = [a.at(targets.get(a.id, a.xy)) for a in others]
-            path = check_corridor(c, projected, kind, b, raster(c,projected)[1], end)
+            path = check_corridor(c, projected, kind, b, raster(c,projected)[1], end or entry_spot)
             if path:
                 shifts = [dict(rider_id=a.id, from_xy=a.xy, to_xy=q,
                                shift_cm=round(math.dist(a.xy,q),2), priority=i+1)

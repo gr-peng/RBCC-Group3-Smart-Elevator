@@ -1,3 +1,4 @@
+import { VisionPanel } from '../ui/VisionPanel';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { createXRStore, XR } from '@react-three/xr';
@@ -84,6 +85,7 @@ export const VrGamePage: React.FC = () => {
   const pressInteriorFloor = useGameStore((s) => s.pressInteriorFloor);
   const pressDoorControl = useGameStore((s) => s.pressDoorControl);
   const snapPlayerToSpot = useGameStore((s) => s.snapPlayerToSpot);
+  const gazeMoveTo = useGameStore((s) => s.gazeMoveTo);
   const setCameraMode = useGameStore((s) => s.setCameraMode);
   const setGyroActive = useGameStore((s) => s.setGyroActive);
   const holdLoop = useGameStore((s) => s.holdLoop);
@@ -238,6 +240,7 @@ export const VrGamePage: React.FC = () => {
             transomCarFloor={transomCarFloor ?? currentFloor}
             playerInCabin={playerInCabin}
             einkPassByMode={animateShaftPassby}
+            vrGazeActive={launchedMode === 'stereo' || launchedMode === 'webxr'}
             onSelectHallRequest={selectHallRequest}
             onPressHallCall={handlePressHallCall}
             onPressInteriorFloor={pressInteriorFloor}
@@ -259,7 +262,9 @@ export const VrGamePage: React.FC = () => {
           />
           <GazeReticle
             enabled={launchedMode === 'stereo' || launchedMode === 'webxr'}
-            dwellSeconds={1.2}
+            dwellSeconds={0.95}
+            liftType={liftType}
+            onFloorMove={gazeMoveTo}
             onGazeStateChange={setGaze}
           />
         </XR>
@@ -278,14 +283,20 @@ export const VrGamePage: React.FC = () => {
         <>
           <div className="pointer-events-none fixed inset-y-0 left-1/2 z-30 w-[2px] -translate-x-1/2 bg-white/10" />
 
-          {/* Gaze target label mirrored subtly at bottom of both eye halves */}
+          {/* Gaze target label + dwell progress bar mirrored subtly at bottom of both eye halves */}
           {gaze.targetLabel && phase !== 'debrief' && (
             <div className="pointer-events-none fixed inset-x-0 bottom-14 z-30 grid grid-cols-2">
               {[0, 1].map((eye) => (
                 <div key={eye} className="flex justify-center">
-                  <span className="border border-black bg-slatefloor/90 px-2 py-0.5 font-mono text-[10px] font-bold text-signal">
-                    {gaze.targetLabel}
-                  </span>
+                  <div className="overflow-hidden border border-black bg-slatefloor/90 px-2.5 py-1 font-mono text-[10px] font-bold text-signal">
+                    <div>{gaze.targetLabel}</div>
+                    <div className="mt-0.5 h-[2px] w-full bg-white/15">
+                      <div
+                        className="h-full bg-signal transition-[width] duration-75"
+                        style={{ width: `${Math.round(gaze.progress * 100)}%` }}
+                      />
+                    </div>
+                  </div>
                 </div>
               ))}
             </div>
@@ -475,6 +486,7 @@ export const VrGamePage: React.FC = () => {
 
       {launchedMode === 'touch' && (
         <>
+          <VisionPanel compact />
           <TouchControls
             moveVecRef={touchMoveRef}
             gyroEnabled={gyroEnabled}

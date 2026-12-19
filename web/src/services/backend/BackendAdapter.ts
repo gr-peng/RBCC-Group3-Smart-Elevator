@@ -13,14 +13,9 @@ import type {
 import type { GenerateScenarioOptions } from '../../engine/scenarioGenerator';
 import type { SolverInput } from '../../engine/localSolver';
 
-export type BackendConnectionStatus = 'local_engine' | 'connecting' | 'live_ai' | 'failover_local';
+export type BackendConnectionStatus = 'local_engine' | 'connecting' | 'live_sim' | 'disconnected';
 
-/**
- * Clean Backend Integration Edge (Plan 01 <-> Plan 02 <-> Plan 03).
- *
- * Currently active: MockBackendAdapter (browser-native localSolver + sample AI + synthetic ToF).
- * Ready drop-in:   LiveWebSocketAdapter (FastAPI /ws/session/{id} + /api/ai/* with auto-failover).
- */
+/** Synchronous browser solver. The live engine instead consumes authoritative frames. */
 export interface BackendAdapter {
   readonly modeLabel: string;
   connectSession(sessionId: string): Promise<void>;

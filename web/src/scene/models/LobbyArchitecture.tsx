@@ -253,7 +253,11 @@ export const LobbyArchitecture: React.FC<LobbyArchitectureProps> = React.memo(({
   return (
     <group name="lobby-architecture">
       {/* Warm #F2F1EC Concrete / Terrazzo Lobby Floor */}
-      <mesh position={[0, -0.04, halfD + lobbyD / 2 + 0.04]} material={mats.concrete}>
+      <mesh
+        position={[0, -0.04, halfD + lobbyD / 2 + 0.04]}
+        material={mats.concrete}
+        userData={{ vrWalkableFloor: 'lobby' }}
+      >
         <boxGeometry args={[lobbyW, 0.08, lobbyD]} />
       </mesh>
 
@@ -262,7 +266,12 @@ export const LobbyArchitecture: React.FC<LobbyArchitectureProps> = React.memo(({
         <mesh position={[0, -0.0005, 0]} rotation={[-Math.PI / 2, 0, 0]} material={mats.alumFrame}>
           <planeGeometry args={[matW + 0.032, matD + 0.032]} />
         </mesh>
-        <mesh position={[0, 0.0008, 0]} rotation={[-Math.PI / 2, 0, 0]} material={mats.entranceMat}>
+        <mesh
+          position={[0, 0.0008, 0]}
+          rotation={[-Math.PI / 2, 0, 0]}
+          material={mats.entranceMat}
+          userData={{ vrWalkableFloor: 'lobby' }}
+        >
           <planeGeometry args={[matW, matD]} />
         </mesh>
       </group>

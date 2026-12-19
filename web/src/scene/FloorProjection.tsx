@@ -8,7 +8,7 @@ import {
   type LobbyStatus,
   type ShiftAssignment,
 } from '../types/contract';
-import type { CameraMode } from '../types/fleet';
+import type { CameraMode, GamePhase } from '../types/fleet';
 import { getSpotDecalTexture } from './textures/proceduralTextures';
 
 interface FloorProjectionProps {
@@ -22,6 +22,9 @@ interface FloorProjectionProps {
   privacyBlobGrid?: number[][] | null;
   cameraMode: CameraMode;
   standbyQuiet?: boolean;
+  vrGazeActive?: boolean;
+  phase?: GamePhase;
+  playerInCabin?: boolean;
   onClickSpot?: () => void;
 }
 
@@ -250,6 +253,9 @@ export const FloorProjection: React.FC<FloorProjectionProps> = React.memo(({
   privacyBlobGrid,
   cameraMode,
   standbyQuiet = false,
+  vrGazeActive = false,
+  phase,
+  playerInCabin = false,
   onClickSpot,
 }) => {
   const fullBarMatRef = useRef<THREE.MeshBasicMaterial>(null);
@@ -397,6 +403,17 @@ export const FloorProjection: React.FC<FloorProjectionProps> = React.memo(({
 
   const doorCenterX = ((spec.door_x_min_cm + spec.door_x_max_cm) / 2 - spec.width_cm / 2) / 100;
   const doorW = spec.door_width_cm / 100;
+  const showVrBoardFallback =
+    vrGazeActive &&
+    phase === 'doors_open' &&
+    !playerInCabin &&
+    lobbyStatus !== 'FULL' &&
+    (!guidanceEnabled || standbyQuiet || !incomingSpot);
+  const [fallbackX, , fallbackZ] = cmToThree(
+    Math.round((spec.door_x_min_cm + spec.door_x_max_cm) / 2),
+    Math.round(spec.depth_cm * 0.45),
+    spec,
+  );
 
   return (
     <group name="floor-projection-cues">
@@ -492,16 +509,42 @@ export const FloorProjection: React.FC<FloorProjectionProps> = React.memo(({
           {shiftAssignments.map((sh) => {
             const [fx, , fz] = cmToThree(sh.from_xy[0], sh.from_xy[1], spec);
             const [tx, , tz] = cmToThree(sh.to_xy[0], sh.to_xy[1], spec);
+            const isPlayerShift = sh.rider_id === 'player';
 
             return (
               <group key={sh.rider_id}>
                 {/* Target Stand Ring (shared Geo & ShaderMaterial across all shifting riders) */}
-                <mesh
-                  position={[tx, 0.0085, tz]}
-                  rotation={[-Math.PI / 2, 0, 0]}
-                  geometry={sharedRingGeo}
-                  material={sharedRingMat}
-                />
+                <group
+                  position={[tx, 0, tz]}
+                  userData={
+                    isPlayerShift
+                      ? {
+                          vrInteract: {
+                            label: 'Move to Ring',
+                            onTrigger: () => onClickSpot?.(),
+                          },
+                        }
+                      : undefined
+                  }
+                >
+                  <mesh
+                    position={[0, 0.0085, 0]}
+                    rotation={[-Math.PI / 2, 0, 0]}
+                    onClick={isPlayerShift ? (e) => {
+                      e.stopPropagation();
+                      onClickSpot?.();
+                    } : undefined}
+                    geometry={sharedRingGeo}
+                    material={sharedRingMat}
+                  />
+                  {/* Generous invisible vertical gaze column so looking near the ring locks smoothly in VR */}
+                  {isPlayerShift && (
+                    <mesh position={[0, 0.42, 0]}>
+                      <cylinderGeometry args={[0.38, 0.38, 0.85, 12]} />
+                      <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+                    </mesh>
+                  )}
+                </group>
 
                 {/* Animated Flowing GLSL Chevron Ribbon (`from_xy -> to_xy`) */}
                 <ShiftChevronRibbon
@@ -523,15 +566,15 @@ export const FloorProjection: React.FC<FloorProjectionProps> = React.memo(({
                 0.0095,
                 cmToThree(incomingSpot.x_cm, incomingSpot.y_cm, spec)[2],
               ]}
+              userData={{
+                vrInteract: {
+                  label: `Step Into ${incomingSpot.label}`,
+                  onTrigger: () => onClickSpot?.(),
+                },
+              }}
             >
               <mesh
                 rotation={[-Math.PI / 2, 0, 0]}
-                userData={{
-                  vrInteract: {
-                    label: `Step Into ${incomingSpot.label}`,
-                    onTrigger: () => onClickSpot?.(),
-                  },
-                }}
                 onClick={(e) => {
                   e.stopPropagation();
                   onClickSpot?.();
@@ -557,6 +600,11 @@ export const FloorProjection: React.FC<FloorProjectionProps> = React.memo(({
                   depthWrite={false}
                 />
               </mesh>
+              {/* Invisible vertical gaze hit column so the decal or grazing eye angles never block dwell */}
+              <mesh position={[0, 0.45, 0]}>
+                <cylinderGeometry args={[0.42, 0.42, 0.9, 12]} />
+                <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+              </mesh>
               {spotDecalTex && (
                 <mesh position={[0, 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]}>
                   <planeGeometry args={[0.46, 0.46]} />
@@ -566,6 +614,40 @@ export const FloorProjection: React.FC<FloorProjectionProps> = React.memo(({
             </group>
           )}
         </>
+      )}
+
+      {/* VR Board-Lift Fallback Circle when guidance is off/standby and doors are open */}
+      {showVrBoardFallback && (
+        <group
+          position={[fallbackX, 0.0095, fallbackZ]}
+          userData={{
+            vrInteract: {
+              label: 'Board Lift',
+              onTrigger: () => onClickSpot?.(),
+            },
+          }}
+        >
+          <mesh
+            rotation={[-Math.PI / 2, 0, 0]}
+            onClick={(e) => {
+              e.stopPropagation();
+              onClickSpot?.();
+            }}
+          >
+            <planeGeometry args={[0.62, 0.62]} />
+            <shaderMaterial
+              vertexShader={SHARED_VERTEX}
+              fragmentShader={SPOT_HALO_FRAGMENT}
+              uniforms={spotUniforms}
+              transparent
+              depthWrite={false}
+            />
+          </mesh>
+          <mesh position={[0, 0.45, 0]}>
+            <cylinderGeometry args={[0.42, 0.42, 0.9, 12]} />
+            <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+          </mesh>
+        </group>
       )}
     </group>
   );

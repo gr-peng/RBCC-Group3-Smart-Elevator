@@ -26,6 +26,9 @@ def compliance(seed, rider, rate):
 
 
 def scenario(options):
+    if options.mission:
+        from milestones import preset
+        return preset(options)
     seed = options.seed if options.seed is not None else secrets.randbits(31)
     rng = random.Random(seed)
     allowed = [i for i in range(1,11) if not options.lift_type or options.lift_type in FITS[i-1]]

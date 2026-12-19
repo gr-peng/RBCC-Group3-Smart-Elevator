@@ -1,0 +1,285 @@
+{
+  "client": [
+    {
+      "event": "control_config",
+      "input_mode": "sim",
+      "guidance_enabled": true,
+      "compliance_rate": 1
+    },
+    {
+      "event": "hall_request",
+      "floor": 10,
+      "direction": "down",
+      "request_type": "comfort",
+      "seed": 42,
+      "scenario_id": 2,
+      "lift_type": "standard"
+    }
+  ],
+  "server": [
+    {
+      "event": "guidance_frame",
+      "source": "sim",
+      "lift_type": "standard",
+      "timestamp_ms": 0,
+      "solver_latency_ms": 5.105,
+      "lobby_status": "SHIFTING",
+      "pre_arrival_sec": 6,
+      "riders": [
+        {
+          "id": "npc_1",
+          "x_cm": 25.0,
+          "y_cm": 45.0,
+          "persona": "comfort",
+          "compliant": true,
+          "stubborn": false,
+          "destination": 1,
+          "group_id": null,
+          "extra_clearance_cm": 0,
+          "cls": "person",
+          "source": "sim",
+          "radius_cm": 25,
+          "width_cm": 50.0,
+          "depth_cm": 50,
+          "action": "idle"
+        },
+        {
+          "id": "npc_2",
+          "x_cm": 80.0,
+          "y_cm": 45.0,
+          "persona": "comfort",
+          "compliant": true,
+          "stubborn": false,
+          "destination": 1,
+          "group_id": null,
+          "extra_clearance_cm": 0,
+          "cls": "person",
+          "source": "sim",
+          "radius_cm": 25,
+          "width_cm": 50.0,
+          "depth_cm": 50,
+          "action": "step"
+        },
+        {
+          "id": "npc_3",
+          "x_cm": 135.0,
+          "y_cm": 45.0,
+          "persona": "comfort",
+          "compliant": true,
+          "stubborn": false,
+          "destination": 1,
+          "group_id": null,
+          "extra_clearance_cm": 0,
+          "cls": "person",
+          "source": "sim",
+          "radius_cm": 25,
+          "width_cm": 50.0,
+          "depth_cm": 50,
+          "action": "idle"
+        }
+      ],
+      "shift_assignments": [
+        {
+          "rider_id": "npc_2",
+          "from_xy": [
+            80.0,
+            45.0
+          ],
+          "to_xy": [
+            80.0,
+            85
+          ],
+          "shift_cm": 40.0,
+          "priority": 1
+        }
+      ],
+      "incoming_spot": {
+        "x_cm": 80,
+        "y_cm": 25,
+        "radius_cm": 25,
+        "label": "YOUR SPOT",
+        "corridor_width_cm": 55.0
+      },
+      "clear_corridor_poly": [
+        [
+          52.5,
+          0
+        ],
+        [
+          52.5,
+          25
+        ],
+        [
+          107.5,
+          25
+        ],
+        [
+          107.5,
+          0
+        ]
+      ],
+      "lane_path_cm": [
+        [
+          80,
+          0
+        ],
+        [
+          80,
+          25
+        ]
+      ],
+      "lane_width_cm": 55.0,
+      "metrics": {
+        "occupancy_pct": 28.6,
+        "doorway_clear": false,
+        "avg_spacing_cm": 55.0,
+        "solver_ms": 5.105
+      },
+      "privacy_blob_grid": null,
+      "seq": 1,
+      "phase": "pre_arrival",
+      "floor": 10,
+      "scenario_id": 2,
+      "wait_next_sec": 0,
+      "doors_open": false,
+      "guidance_enabled": true,
+      "compliance_rate": 1.0,
+      "request_type": "comfort",
+      "exit_id": null,
+      "player_view": {
+        "yaw_rad": 0,
+        "pitch_rad": 0
+      },
+      "telemetry": {
+        "npc_shift_cm": 0.0,
+        "boarded_first_car": null,
+        "events": []
+      }
+    },
+    {
+      "event": "guidance_frame",
+      "source": "sim",
+      "lift_type": "standard",
+      "timestamp_ms": 0,
+      "solver_latency_ms": 0.327,
+      "lobby_status": "CLEAR",
+      "pre_arrival_sec": 0,
+      "riders": [
+        {
+          "id": "npc_1",
+          "x_cm": 25.0,
+          "y_cm": 45.0,
+          "persona": "comfort",
+          "compliant": true,
+          "stubborn": false,
+          "destination": 1,
+          "group_id": null,
+          "extra_clearance_cm": 0,
+          "cls": "person",
+          "source": "sim",
+          "radius_cm": 25,
+          "width_cm": 50.0,
+          "depth_cm": 50,
+          "action": "idle"
+        },
+        {
+          "id": "npc_2",
+          "x_cm": 80.0,
+          "y_cm": 85.0,
+          "persona": "comfort",
+          "compliant": true,
+          "stubborn": false,
+          "destination": 1,
+          "group_id": null,
+          "extra_clearance_cm": 0,
+          "cls": "person",
+          "source": "sim",
+          "radius_cm": 25,
+          "width_cm": 50.0,
+          "depth_cm": 50,
+          "action": "idle"
+        },
+        {
+          "id": "npc_3",
+          "x_cm": 135.0,
+          "y_cm": 45.0,
+          "persona": "comfort",
+          "compliant": true,
+          "stubborn": false,
+          "destination": 1,
+          "group_id": null,
+          "extra_clearance_cm": 0,
+          "cls": "person",
+          "source": "sim",
+          "radius_cm": 25,
+          "width_cm": 50.0,
+          "depth_cm": 50,
+          "action": "idle"
+        }
+      ],
+      "shift_assignments": [],
+      "incoming_spot": {
+        "x_cm": 80,
+        "y_cm": 25,
+        "radius_cm": 25,
+        "label": "YOUR SPOT",
+        "corridor_width_cm": 55.0
+      },
+      "clear_corridor_poly": [
+        [
+          52.5,
+          0
+        ],
+        [
+          52.5,
+          25
+        ],
+        [
+          107.5,
+          25
+        ],
+        [
+          107.5,
+          0
+        ]
+      ],
+      "lane_path_cm": [
+        [
+          80,
+          0
+        ],
+        [
+          80,
+          25
+        ]
+      ],
+      "lane_width_cm": 55.0,
+      "metrics": {
+        "occupancy_pct": 28.6,
+        "doorway_clear": true,
+        "avg_spacing_cm": 68.0,
+        "solver_ms": 0.327
+      },
+      "privacy_blob_grid": null,
+      "seq": 2,
+      "phase": "boarding",
+      "floor": 10,
+      "scenario_id": 2,
+      "wait_next_sec": 0,
+      "doors_open": true,
+      "guidance_enabled": true,
+      "compliance_rate": 1.0,
+      "request_type": "comfort",
+      "exit_id": null,
+      "player_view": {
+        "yaw_rad": 0,
+        "pitch_rad": 0
+      },
+      "telemetry": {
+        "npc_shift_cm": 40.0,
+        "boarded_first_car": null,
+        "events": []
+      }
+    }
+  ]
+}

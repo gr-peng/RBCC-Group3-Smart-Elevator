@@ -1,11 +1,13 @@
 import React, { useEffect, useRef } from 'react';
 import { getLiftSpec } from '../engine/liftSpecs';
+import { ARCHETYPE_SPECS } from '../types/contract';
 import type { DeviceTelemetry } from '../types/fleet';
 
 interface CabinRadarCanvasProps {
   telemetry: DeviceTelemetry;
   width?: number;
   height?: number;
+  playerView?: boolean;
 }
 
 const ARCHETYPE_COLORS: Record<string, string> = {
@@ -30,6 +32,7 @@ export const CabinRadarCanvas: React.FC<CabinRadarCanvasProps> = ({
   telemetry,
   width = 280,
   height = 170,
+  playerView = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -41,7 +44,7 @@ export const CabinRadarCanvas: React.FC<CabinRadarCanvasProps> = ({
 
     const spec = getLiftSpec(telemetry.liftType);
     const padTop = 14;
-    const padBottom = 34; // room for lobby space below y = 0
+    const padBottom = playerView ? 40 : 34; // room for lobby space below y = 0
     const padX = 16;
 
     const availW = width - padX * 2;
@@ -166,8 +169,21 @@ export const CabinRadarCanvas: React.FC<CabinRadarCanvasProps> = ({
         ctx.stroke();
 
         ctx.beginPath();
-        ctx.arc(tx, ty, 8, 0, Math.PI * 2);
+        ctx.arc(tx, ty, sh.rider_id === 'player' && playerView ? 11 : 8, 0, Math.PI * 2);
         ctx.stroke();
+        if (playerView && sh.rider_id === 'player') {
+          ctx.save();
+          ctx.translate(tx, ty);
+          ctx.rotate(Math.atan2(ty - fy, tx - fx));
+          ctx.strokeStyle = '#faf089';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(-19, -5);
+          ctx.lineTo(-12, 0);
+          ctx.lineTo(-19, 5);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
 
       // Incoming YOUR SPOT ring
@@ -183,12 +199,66 @@ export const CabinRadarCanvas: React.FC<CabinRadarCanvasProps> = ({
       }
     }
 
-    // NPC Riders
+    // NPC Riders (+ metric 2D detection bounding boxes & Qwen clearance envelopes in admin radar mode)
+    const propTags: Record<string, string> = {
+      luggage: 'BAG',
+      fragile_model: 'MOD',
+      stroller: 'STR',
+      wheelchair: 'WCH',
+      delivery_cart: 'CART',
+      elderly_cane: 'ELD',
+      elderly_walker: 'WLK',
+      parent_child: 'FAM',
+    };
+    const qwenExtraCm = telemetry.qwenDetection?.extra_clearance_cm ?? 0;
+
     for (const r of telemetry.riders) {
-      const clampedY = Math.max(-28, r.y_cm);
+      const clampedY = Math.max(playerView ? -34 : -28, r.y_cm);
       const [rx, ry] = toPx(r.x_cm, clampedY);
       const rad = Math.max(4.5, r.radius_cm * scale * 0.62);
-      ctx.fillStyle = r.staring_phone ? '#ef4444' : ARCHETYPE_COLORS[r.archetype] ?? '#e5e7eb';
+      const color = r.staring_phone ? '#ef4444' : ARCHETYPE_COLORS[r.archetype] ?? '#e5e7eb';
+
+      if (!playerView) {
+        const archSpec = ARCHETYPE_SPECS[r.archetype];
+        const halfW = Math.max(r.radius_cm, archSpec.radius_cm) * scale * 0.78;
+        const halfD = Math.max(r.radius_cm, archSpec.radius_cm + archSpec.extra_clearance_cm * 0.4) * scale * 0.85;
+        const isProp = r.archetype in propTags;
+        const extra =
+          (r.archetype === 'luggage' || r.archetype === 'fragile_model') && qwenExtraCm > 0
+            ? qwenExtraCm * scale * 0.35
+            : isProp
+              ? 3
+              : 0;
+
+        // Dashed Qwen clearance buffer envelope around detected props/priority riders
+        if (isProp) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(250, 240, 137, 0.72)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([2, 2]);
+          ctx.strokeRect(
+            rx - halfW - extra,
+            ry - halfD - extra,
+            (halfW + extra) * 2,
+            (halfD + extra) * 2,
+          );
+          ctx.restore();
+        }
+
+        // Solid 2D metric bounding box
+        ctx.strokeStyle = r.staring_phone ? '#ef4444' : color;
+        ctx.lineWidth = isProp ? 1.4 : 0.9;
+        ctx.strokeRect(rx - halfW, ry - halfD, halfW * 2, halfD * 2);
+
+        const tag = propTags[r.archetype];
+        if (tag) {
+          ctx.fillStyle = color;
+          ctx.font = 'bold 7px "JetBrains Mono", monospace';
+          ctx.fillText(tag, rx - halfW, ry - halfD - 2);
+        }
+      }
+
+      ctx.fillStyle = color;
       ctx.beginPath();
       ctx.arc(rx, ry, rad, 0, Math.PI * 2);
       ctx.fill();
@@ -220,19 +290,25 @@ export const CabinRadarCanvas: React.FC<CabinRadarCanvasProps> = ({
     // Subtle metric corner caption (stays left of top-right POV/RADAR pill)
     ctx.fillStyle = 'rgba(242,241,236,0.78)';
     ctx.font = 'bold 9px "JetBrains Mono", monospace';
-    ctx.fillText(
+    if (playerView) {
+      ctx.fillText(`${spec.width_cm}×${spec.depth_cm}cm`, 6, 11);
+      ctx.textAlign = 'right';
+      ctx.fillText('F' + telemetry.currentFloor + '  ' + (telemetry.doorOpenProgress > .3 ? 'OPEN' : 'CLOSED'), width - 6, 11);
+      ctx.textAlign = 'left';
+    } else ctx.fillText(
       `${spec.width_cm}×${spec.depth_cm} · OCC ${telemetry.metrics.occupancy_pct}% · CLR ${telemetry.metrics.doorway_clearance_cm}cm`,
       6,
       11,
     );
-  }, [telemetry, width, height]);
+  }, [telemetry, width, height, playerView]);
 
   return (
     <canvas
       ref={canvasRef}
       width={width}
       height={height}
-      className="block h-[170px] w-full bg-slatefloor"
+      aria-label="Live simulated cabin map"
+      className={playerView ? 'block h-auto w-full bg-slatefloor' : 'block h-[170px] w-full bg-slatefloor'}
     />
   );
 };

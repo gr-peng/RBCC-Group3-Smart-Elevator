@@ -62,7 +62,12 @@ class Solve(Strict):
         return self
 
 
+Mission = Literal["vienna_door_hog", "s1_no_intervention", "skip_full_onboard",
+                  "truly_full_wait_next", "skip_empty_lobby", "jev_adaptive_75"]
+
+
 class Scenario(Strict):
+    mission: Mission | None = None
     showcase: bool = False
     scenario_id: Case | None = None
     seed: int | None = None
@@ -73,6 +78,7 @@ class Scenario(Strict):
 
 
 class Hall(Strict):
+    mission: Mission | None = None
     showcase: bool = False
     pickup_extra_cm: Buffer = 0
     event: Literal["hall_request"]
@@ -114,6 +120,14 @@ class Triage(Strict):
     item: Literal["unknown", "model", "suitcase", "stroller", "cart"] = "unknown"
     # Only an optional game asset, no camera, filesystem paths or URLs.
     sprite_png_base64: str | None = Field(default=None, max_length=400000)
+
+
+class CabinDetect(Strict):
+    image_png_base64: str = Field(min_length=32, max_length=600000)
+    lift_type: Lift = "standard"
+    device_id: str | None = Field(default=None, max_length=64)
+    scenario_id: str | None = Field(default=None, max_length=64)
+    floor: Floor = 10
 
 
 class Debrief(Strict):

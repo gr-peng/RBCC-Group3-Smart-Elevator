@@ -1,14 +1,16 @@
 """Optional local Qwen. No video input, no untrusted URLs and no control authority."""
 import asyncio
 import base64
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 import io
 import json
 import logging
 import os
 import re
+import time
 from typing import Literal
-from PIL import Image
+from PIL import Image, ImageChops
 from pydantic import Field
 from config import MODEL
 from schemas import Strict
@@ -19,6 +21,8 @@ log = logging.getLogger("space.ai")
 
 class Item(Strict):
     item: Literal["model","suitcase","stroller","cart","unknown"]
+    bbox_2d: list[int] | None = Field(default=None, min_length=4, max_length=4)
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
 class Caption(Strict):
@@ -43,7 +47,7 @@ class LocalQwen:
         self.worker = ThreadPoolExecutor(max_workers=1)
         self.pending = None
 
-    def generate(self, prompt, image):
+    def generate(self, prompt, image, max_new_tokens=96):
         import torch
         from transformers import AutoProcessor, Qwen3VLForConditionalGeneration
         if self.state != "ready":
@@ -62,16 +66,19 @@ class LocalQwen:
         inputs = self.proc(text=[text], images=[image] if image else None,
                            return_tensors="pt").to(self.model.device)
         with torch.inference_mode():
-            ids = self.model.generate(**inputs, max_new_tokens=60, do_sample=False)
+            ids = self.model.generate(**inputs, max_new_tokens=max_new_tokens, do_sample=False)
         return self.proc.batch_decode(ids[:,inputs.input_ids.shape[1]:],
                                       skip_special_tokens=True)[0].strip()
 
-    async def ask(self, schema, prompt, image=None, seconds=.85):
+    async def ask(self, schema, prompt, image=None, seconds=.85, max_new_tokens=96):
         if not self.enabled:
             return None,"disabled"
         if self.pending is not None and not self.pending.done():
             return None,"busy"
-        self.pending = self.worker.submit(self.generate,prompt,image)
+        if max_new_tokens == 96:
+            self.pending = self.worker.submit(self.generate,prompt,image)
+        else:
+            self.pending = self.worker.submit(self.generate,prompt,image,max_new_tokens)
         # Wait without queuing additional requests behind a slow initial download.
         try:
             timeout = float(os.getenv("SM_AI_TIMEOUT_S",str(seconds)))
@@ -123,23 +130,230 @@ ITEMS = {
 }
 
 
+RECENT_DETECTIONS = deque(maxlen=12)
+
+
+def get_recent_detections() -> list[dict]:
+    return list(RECENT_DETECTIONS)
+
+
+def _valid_bbox(box) -> list[int] | None:
+    if not isinstance(box, (list, tuple)) or len(box) != 4:
+        return None
+    try:
+        vals = [max(0, min(1000, int(round(float(v))))) for v in box]
+    except (TypeError, ValueError):
+        return None
+    x1, y1, x2, y2 = vals
+    if x2 - x1 < 20 or y2 - y1 < 20:
+        return None
+    return [x1, y1, x2, y2]
+
+
+def _contour_bbox_1000(image: Image.Image) -> list[int]:
+    w, h = image.size
+    if w <= 0 or h <= 0:
+        return [160, 120, 840, 880]
+    bg = Image.new("RGB", image.size, image.getpixel((0, 0)))
+    diff = ImageChops.difference(image, bg).convert("L")
+    mask = diff.point(lambda p: 255 if p > 18 else 0)
+    bbox = mask.getbbox()
+    if not bbox:
+        return [160, 120, 840, 880]
+    x1, y1, x2, y2 = bbox
+    return [
+        max(0, min(1000, int(round(x1 * 1000 / w)))),
+        max(0, min(1000, int(round(y1 * 1000 / h)))),
+        max(0, min(1000, int(round(x2 * 1000 / w)))),
+        max(0, min(1000, int(round(y2 * 1000 / h)))),
+    ]
+
+
+def _preview_data_url(image: Image.Image) -> str:
+    copy = image.copy()
+    copy.thumbnail((224, 224))
+    out = io.BytesIO()
+    copy.save(out, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode()
+
+
 async def triage(req):
+    t0 = time.monotonic()
     image = sprite(req.sprite_png_base64)
     if image:
         result,reason = await qwen.ask(Item,
-            'Classify the game prop. Allowed values model (fragile scale model), suitcase, '
-            'stroller, cart or unknown. Return only JSON like {"item":"suitcase"}. '
-            f'Estimated dimensions {req.width_cm} by {req.height_cm} cm.', image, 1.15)
+            'Locate and classify the main game prop in this image. '
+            'Allowed item values: model (fragile scale model), suitcase, stroller, cart, or unknown. '
+            'Measure the prop tight bounding box in normalized 0-1000 coordinates [x1, y1, x2, y2] '
+            'and your honest confidence score in [0, 1]. '
+            'Respond with JSON only containing keys "item", "bbox_2d", and "confidence". '
+            f'Estimated real-world dimensions: {req.width_cm} by {req.height_cm} cm.', image, 1.15)
     else:
         result,reason = None,"no_sprite"
+    latency_ms = int(round((time.monotonic() - t0) * 1000))
     key = result.item if result else req.item
     label,kind,extra,zone = ITEMS[key]
     if req.item=="model" and key!="model":
         label,kind,extra,zone = ITEMS["model"]
         reason = "declared_fragile"
-    return dict(object_label=label,footprint_class=kind,extra_clearance_cm=extra,preferred_zone=zone,
-                quiet_lobby_cue="Please leave space at the side." if zone=="side" else
-                "Please keep a rear corner clear.", **provenance(reason))
+
+    qwen_bbox = _valid_bbox(result.bbox_2d) if result else None
+    if qwen_bbox is not None:
+        bbox_2d = qwen_bbox
+        bbox_source = "qwen"
+    elif image is not None:
+        bbox_2d = _contour_bbox_1000(image)
+        bbox_source = "sprite_contour"
+    else:
+        bbox_2d = [160, 120, 840, 880]
+        bbox_source = "estimated"
+
+    if result and result.confidence is not None:
+        confidence = round(float(result.confidence), 3)
+    else:
+        confidence = 0.92 if (result is not None and reason is None) else 0.55
+
+    ts_ms = int(time.time() * 1000)
+    payload = dict(
+        id=f"det-{ts_ms}-{len(RECENT_DETECTIONS)}",
+        timestamp_ms=ts_ms,
+        item=key,
+        object_label=label,
+        footprint_class=kind,
+        extra_clearance_cm=extra,
+        preferred_zone=zone,
+        quiet_lobby_cue="Please leave space at the side." if zone=="side" else
+        "Please keep a rear corner clear.",
+        bbox_2d=bbox_2d,
+        bbox_source=bbox_source,
+        confidence=confidence,
+        latency_ms=latency_ms,
+        width_cm=req.width_cm,
+        height_cm=req.height_cm,
+        image_data_url=_preview_data_url(image) if image is not None else None,
+        **provenance(reason),
+    )
+    RECENT_DETECTIONS.appendleft(payload)
+    return payload
+
+
+CATEGORY_CLEARANCE_CM = {
+    "model": 20,
+    "wheelchair": 15,
+    "stroller": 10,
+    "luggage": 10,
+    "cart": 10,
+    "elderly": 5,
+    "person": 0,
+    "unknown": 10,
+}
+
+
+class DetectedObject(Strict):
+    label: str = Field(min_length=1, max_length=48)
+    category: Literal["person", "elderly", "wheelchair", "stroller", "luggage", "model", "cart", "unknown"] = "unknown"
+    bbox_2d: list[int] = Field(min_length=4, max_length=4)
+    confidence: float = Field(default=0.85, ge=0.0, le=1.0)
+
+
+class CabinDetectionResult(Strict):
+    objects: list[DetectedObject] = Field(default_factory=list, max_length=16)
+    doorway_clear: bool | None = None
+    summary: str | None = Field(default=None, max_length=180)
+
+
+RECENT_CABIN_SCANS = deque(maxlen=10)
+
+
+def get_recent_cabin_scans() -> list[dict]:
+    return list(RECENT_CABIN_SCANS)
+
+
+def _preview_data_url_size(image: Image.Image, max_dim: int = 384) -> str:
+    copy = image.copy()
+    copy.thumbnail((max_dim, max_dim))
+    out = io.BytesIO()
+    copy.save(out, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode()
+
+
+def _valid_object_bbox(box) -> list[int] | None:
+    if not isinstance(box, (list, tuple)) or len(box) != 4:
+        return None
+    try:
+        vals = [max(0, min(1000, int(round(float(v))))) for v in box]
+    except (TypeError, ValueError):
+        return None
+    x1, y1, x2, y2 = vals
+    if x2 - x1 < 15 or y2 - y1 < 15:
+        return None
+    return [x1, y1, x2, y2]
+
+
+async def detect_cabin(req):
+    t0 = time.monotonic()
+    image = sprite(req.image_png_base64)
+    if image is None:
+        raise ValueError("Missing cabin image")
+    prompt = (
+        "You are an overhead ceiling camera inside a smart elevator looking straight down at the cabin floor. "
+        "Detect every visible passenger, wheelchair, baby stroller, suitcase/luggage, fragile scale model, or cart. "
+        "Return JSON only with keys: "
+        '"objects" (array of objects each with "label", "category" from '
+        '["person","elderly","wheelchair","stroller","luggage","model","cart","unknown"], '
+        '"bbox_2d" as normalized 0-1000 [x1,y1,x2,y2] tight around that object in the image, '
+        'and "confidence" in 0-1), '
+        '"doorway_clear" (boolean), and "summary" (short one-sentence description). '
+        f"Cabin class: {req.lift_type}, Floor: {req.floor}."
+    )
+    result, reason = await qwen.ask(
+        CabinDetectionResult,
+        prompt,
+        image,
+        seconds=15.0,
+        max_new_tokens=320,
+    )
+    latency_ms = int(round((time.monotonic() - t0) * 1000))
+
+    objects = []
+    if result is not None:
+        for obj in result.objects:
+            bbox = _valid_object_bbox(obj.bbox_2d)
+            if bbox is None:
+                continue
+            objects.append(dict(
+                label=obj.label.strip()[:48],
+                category=obj.category,
+                bbox_2d=bbox,
+                confidence=round(float(obj.confidence), 3),
+                extra_clearance_cm=CATEGORY_CLEARANCE_CM.get(obj.category, 10),
+            ))
+
+    ts_ms = int(time.time() * 1000)
+    payload = dict(
+        id=f"scan-{ts_ms}-{len(RECENT_CABIN_SCANS)}",
+        timestamp_ms=ts_ms,
+        device_id=req.device_id,
+        scenario_id=req.scenario_id,
+        lift_type=req.lift_type,
+        floor=req.floor,
+        objects=objects,
+        doorway_clear=result.doorway_clear if result is not None else None,
+        summary=(
+            result.summary
+            if (result is not None and result.summary)
+            else (
+                f"Detected {len(objects)} object(s) in overhead view."
+                if result is not None
+                else f"Qwen unavailable ({reason})."
+            )
+        ),
+        latency_ms=latency_ms,
+        image_data_url=_preview_data_url_size(image, 384),
+        **provenance(reason),
+    )
+    RECENT_CABIN_SCANS.appendleft(payload)
+    return payload
 
 
 class Advice(Strict):
