@@ -183,7 +183,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           </div>
 
           <div className="pointer-events-auto flex flex-col items-end gap-1.5">
-            {view.actionable ? (
+            {view.actionable && (
               <button
                 type="button"
                 onClick={() => performNextAction()}
@@ -196,16 +196,6 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                   </span>
                 )}
               </button>
-            ) : (
-              <div className="sm-surface-dark flex items-center gap-2 px-3.5 py-2 text-xs font-bold">
-                <span className="h-2 w-2 shrink-0 bg-signal" aria-hidden />
-                <div className="flex flex-col">
-                  <span>{view.title}</span>
-                  {view.detail && (
-                    <span className="font-normal text-concrete/70">{view.detail}</span>
-                  )}
-                </div>
-              </div>
             )}
           </div>
         </div>

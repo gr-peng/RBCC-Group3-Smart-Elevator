@@ -12,6 +12,8 @@ export interface GazeState {
 
 interface GazeReticleProps {
   enabled: boolean;
+  isBlocked?: () => boolean;
+  onTrigger?: () => void;
   dwellSeconds?: number;
   liftType?: LiftClassId;
   onFloorMove?: (xCm: number, yCm: number) => void;
@@ -37,10 +39,11 @@ const RETICLE_FRAGMENT = /* glsl */ `
     vec2 p = vUv * 2.0 - 1.0;
     float r = length(p);
 
-    // Tiny center dot
-    float dotMask = smoothstep(0.18, 0.12, r);
-    // Outer ring border
-    float ringBand = smoothstep(0.86, 0.78, r) * smoothstep(0.48, 0.56, r);
+    // Keep the dot and progress legible over bright tiles and dark buttons.
+    float dotMask = 1.0 - smoothstep(0.14, 0.22, r);
+    float dotEdge = 1.0 - smoothstep(0.28, 0.36, r);
+    float ringBand = (1.0 - smoothstep(0.84, 0.90, r)) * smoothstep(0.58, 0.64, r);
+    float ringEdge = (1.0 - smoothstep(0.94, 1.0, r)) * smoothstep(0.46, 0.53, r);
 
     // Clockwise sweep from 12 o'clock
     float angle = atan(p.x, p.y); // -PI..PI, 0 at top
@@ -48,11 +51,10 @@ const RETICLE_FRAGMENT = /* glsl */ `
     float sweep = step(normAngle, uProgress);
 
     vec3 yellow = vec3(0.98, 0.94, 0.54); // #FAF089
-    vec3 dark = vec3(0.08, 0.08, 0.09);
+    vec3 dark = vec3(0.005, 0.005, 0.007);
 
     float activeRing = ringBand * sweep * step(0.01, uProgress);
-    float subtleRing = ringBand * 0.28 * uHovering;
-    float alpha = clamp(dotMask * 0.92 + activeRing * 0.95 + subtleRing, 0.0, 1.0);
+    float alpha = max(dotEdge, ringEdge * uHovering * 0.96);
     if (alpha < 0.02) discard;
 
     vec3 col = mix(dark, yellow, clamp(dotMask + activeRing, 0.0, 1.0));
@@ -71,27 +73,36 @@ const FLOOR_MARKER_FRAGMENT = /* glsl */ `
     float r = length(p);
     float pulse = 0.85 + 0.15 * sin(uTime * 4.5);
 
-    float outerRing = smoothstep(0.96, 0.90, r) * smoothstep(0.76, 0.82, r);
-    float innerDot = smoothstep(0.24, 0.16, r);
-    float fillDisc = smoothstep(0.78, 0.72, r) * 0.22;
+    float outerRing = (1.0 - smoothstep(0.88, 0.93, r)) * smoothstep(0.77, 0.82, r);
+    float innerDot = 1.0 - smoothstep(0.14, 0.20, r);
 
     float angle = atan(p.x, p.y);
     float normAngle = mod(angle, 6.2831853) / 6.2831853;
     float sweep = step(normAngle, uProgress) * step(0.01, uProgress);
-    float sweepRing = smoothstep(0.78, 0.73, r) * smoothstep(0.45, 0.50, r) * sweep;
+    float sweepRing = (1.0 - smoothstep(0.66, 0.71, r)) * smoothstep(0.44, 0.50, r) * sweep;
 
     vec3 yellow = vec3(0.98, 0.94, 0.54);
-    vec3 white = vec3(1.0, 1.0, 0.92);
-    float alpha = clamp(outerRing * 0.88 * pulse + innerDot * 0.85 + fillDisc + sweepRing * 0.95, 0.0, 1.0);
+    float alpha = (1.0 - smoothstep(0.96, 1.0, r)) * (0.65 + 0.34 * smoothstep(0.33, 0.42, r));
     if (alpha < 0.02) discard;
 
-    vec3 col = mix(yellow, white, clamp(sweepRing * 0.5 + innerDot * 0.35, 0.0, 1.0));
+    vec3 col = mix(vec3(0.008, 0.008, 0.012), yellow, outerRing * pulse + sweepRing + innerDot);
     gl_FragColor = vec4(col, alpha);
   }
 `;
 
 const GAZE_DIR = new THREE.Vector3();
 const FLOOR_ANCHOR_TMP = new THREE.Vector3();
+
+// A ray can cross both sides of the lift door. Only the panel facing the
+// player's current space should respond, even with a closed transparent door.
+function canTarget(node: THREE.Object3D, inCabin: boolean, inLobby: boolean) {
+  for (let obj: THREE.Object3D | null = node; obj; obj = obj.parent) {
+    if (!obj.visible) return false;
+    if (obj.userData.vrPanel === 'lobby') return !inCabin && inLobby;
+    if (obj.userData.vrPanel === 'cabin') return inCabin;
+  }
+  return true;
+}
 
 /**
  * Tier-2 Hands-Free VR Gaze Dwell Raycaster + 3D Camera Reticle + Live Floor Teleport Circle.
@@ -100,6 +111,8 @@ const FLOOR_ANCHOR_TMP = new THREE.Vector3();
  */
 export const GazeReticle: React.FC<GazeReticleProps> = ({
   enabled,
+  isBlocked,
+  onTrigger,
   dwellSeconds = 0.95,
   liftType,
   onFloorMove,
@@ -114,12 +127,13 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
   const dwellRef = useRef(0);
   const firedRef = useRef(false);
   const floorCooldownRef = useRef(0);
+  const lastFloorAim = useRef<THREE.Vector3 | null>(null);
   const lastReportRef = useRef<GazeState>({ targetLabel: null, progress: 0 });
   const rayAccumRef = useRef(0);
 
   // Build 3D camera-mounted reticle plane
   const reticleMesh = useMemo(() => {
-    const geo = new THREE.PlaneGeometry(0.085, 0.085);
+    const geo = new THREE.PlaneGeometry(0.13, 0.13);
     const mat = new THREE.ShaderMaterial({
       uniforms: {
         uProgress: { value: 0 },
@@ -188,10 +202,26 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
   }, [reticleMesh, floorMarkerMesh]);
 
   useFrame((state, dt) => {
-    if (!enabled) return;
-
+    const gs = useGameStore.getState();
     const floorMat = floorMarkerMesh.material as THREE.ShaderMaterial;
-    floorMat.uniforms.uTime.value = state.clock.getElapsedTime();
+    const mat = reticleMesh.material as THREE.ShaderMaterial;
+    const blocked = !enabled || document.hidden || gs.paused || gs.restartPending ||
+      gs.phase === 'debrief' || !!gs.snapTarget || isBlocked?.();
+    reticleMesh.visible = !blocked;
+    if (blocked || dt > 0.4) {
+      currentTargetRef.current = floorAnchorRef.current = floorPointCmRef.current = null;
+      dwellRef.current = rayAccumRef.current = 0;
+      firedRef.current = false;
+      floorMarkerMesh.visible = false;
+      mat.uniforms.uProgress.value = mat.uniforms.uHovering.value = floorMat.uniforms.uProgress.value = 0;
+      if (!enabled || gs.restartPending || gs.phase === 'debrief') lastFloorAim.current = null;
+      if (lastReportRef.current.targetLabel !== null) {
+        lastReportRef.current = {targetLabel:null, progress:0};
+        onGazeStateChange?.(lastReportRef.current);
+      }
+      return;
+    }
+    floorMat.uniforms.uTime.value = state.clock.elapsedTime;
 
     if (floorCooldownRef.current > 0) {
       floorCooldownRef.current = Math.max(0, floorCooldownRef.current - dt);
@@ -201,9 +231,14 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
     rayAccumRef.current += dt;
     let interactObj = currentTargetRef.current;
 
-    if (rayAccumRef.current >= 0.066) {
+    if (rayAccumRef.current >= 0.066 || (!firedRef.current && dwellRef.current + dt >= dwellSeconds)) {
       rayAccumRef.current = 0;
       GAZE_DIR.set(0, 0, -1).applyQuaternion(camera.quaternion);
+      // Moving the camera changes the floor point under a stationary gaze.
+      // Require a small change of aim before starting a second floor move.
+      if (lastFloorAim.current && lastFloorAim.current.dot(GAZE_DIR) < Math.cos(Math.PI / 30)) {
+        lastFloorAim.current = null;
+      }
       raycaster.set(camera.position, GAZE_DIR);
       raycaster.far = 5.5;
       const hits = raycaster.intersectObjects(scene.children, true);
@@ -216,7 +251,7 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
         if (hit.object === reticleMesh || hit.object === floorMarkerMesh) continue;
         let cur: THREE.Object3D | null = hit.object;
         while (cur) {
-          if (cur.userData?.vrInteract) {
+          if (cur.userData?.vrInteract && canTarget(cur, gs.playerInCabin, gs.phase === 'lobby')) {
             interactObj = cur;
             break;
           }
@@ -236,8 +271,7 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
       }
 
       // If no interactive button/ring is targeted, check walkable floor teleport validity
-      if (!interactObj && floorHit && liftType && onFloorMove && floorCooldownRef.current <= 0) {
-        const gs = useGameStore.getState();
+      if (!interactObj && floorHit && liftType && onFloorMove && !lastFloorAim.current && floorCooldownRef.current <= 0) {
         const spec = getLiftSpec(liftType);
         const [xCm, yCm] = threeToCm(floorHit.point.x, floorHit.point.z, spec);
         const lobbyStatus = gs.guidanceFrame?.lobby_status ?? 'CLEAR';
@@ -275,8 +309,6 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
       }
     }
 
-    const mat = reticleMesh.material as THREE.ShaderMaterial;
-
     // Priority 1: interactive 3D target (buttons, YOUR SPOT, shift ring, board-lift circle)
     if (interactObj) {
       floorMarkerMesh.visible = false;
@@ -292,14 +324,15 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
             mat.uniforms.uProgress.value = 0;
             floorCooldownRef.current = 0.7;
             try {
+              onTrigger?.();
               interactObj.userData.vrInteract.onTrigger?.();
             } catch {
               // ignore
             }
           }
-          const label = interactObj.userData.vrInteract.label ?? 'Interact';
+          const label = interactObj.userData.vrInteract?.label ?? 'Interact';
           if (
-            Math.abs(progress - lastReportRef.current.progress) > 0.05 ||
+            progress >= 1 || Math.abs(progress - lastReportRef.current.progress) > 0.05 ||
             label !== lastReportRef.current.targetLabel
           ) {
             lastReportRef.current = { targetLabel: label, progress };
@@ -339,7 +372,9 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
           const [tx, ty] = floorPointCmRef.current;
           floorAnchorRef.current = null;
           floorPointCmRef.current = null;
+          lastFloorAim.current = GAZE_DIR.clone();
           try {
+            onTrigger?.();
             onFloorMove(tx, ty);
           } catch {
             // ignore

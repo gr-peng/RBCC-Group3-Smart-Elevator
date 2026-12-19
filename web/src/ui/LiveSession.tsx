@@ -10,6 +10,7 @@ export function LiveSession({ children }: { children: React.ReactNode }) {
   const problem = useNetworkStore(s => s.problem);
   const setPreferLiveBackend = useNetworkStore(s => s.setPreferLiveBackend);
   const scanning = useVision(s => s.busy);
+  const stereo = useGameStore(s => s.deviceMode === 'mobile-vr-stereo');
   const [ready, setReady] = useState(false);
   useEffect(() => {
     if (!live) return;
@@ -34,7 +35,13 @@ export function LiveSession({ children }: { children: React.ReactNode }) {
   const failed = connectionStatus === 'disconnected';
   return <>
     {ready && !failed && children}
-    {connectionStatus !== 'live_sim' && (
+    {connectionStatus !== 'live_sim' && (ready && stereo && !failed ? (
+      <div role="status" className="fixed inset-0 z-[120] grid grid-cols-2 place-items-center bg-slatefloor text-center text-sm font-bold text-signal">
+        {[0, 1].map(eye => <span key={eye} aria-hidden={eye === 1}>
+          {scanning ? 'Inspecting the suitcase…' : 'Loading ride…'}
+        </span>)}
+      </div>
+    ) : (
       <div className="fixed inset-0 z-[120] grid place-items-center bg-concrete/95 p-4 text-ink">
         <section className="sm-surface max-w-sm p-5" role="status">
           <div className="mb-3 font-mono text-xs font-bold">SPACE MATTERS · FASTAPI</div>
@@ -48,6 +55,6 @@ export function LiveSession({ children }: { children: React.ReactNode }) {
           </>}
         </section>
       </div>
-    )}
+    ))}
   </>;
 }

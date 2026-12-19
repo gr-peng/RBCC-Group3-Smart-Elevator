@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { attachControllerRelay } from './controller-relay';
 import http from 'http';
 import os from 'os';
 import type { Plugin } from 'vite';
@@ -46,7 +47,7 @@ function getLocalLanIp(): string {
  * plain-HTTP certificate onboarding helper on port 5174 (matching VR_Video_Streamer_Mac)
  * so iPhones/Androids can download & trust the local HTTPS cert in 30 seconds for gyroscope VR!
  */
-export function fleetRelayPlugin(options: FleetRelayPluginOptions = {}): Plugin {
+export function createFleetRelay(options: FleetRelayPluginOptions = {}) {
   let certHelperServer: http.Server | null = null;
 
   const startCertHelperIfNeeded = () => {
@@ -105,6 +106,7 @@ export function fleetRelayPlugin(options: FleetRelayPluginOptions = {}): Plugin 
   const attachRelay = (httpServer: {
     on: (event: string, cb: (req: IncomingMessage, socket: Duplex, head: Buffer) => void) => void;
   }) => {
+    attachControllerRelay(httpServer);
     const wss = new WebSocketServer({ noServer: true });
     const clients = new Map<WebSocket, RelayClientMeta>();
 
@@ -259,6 +261,11 @@ export function fleetRelayPlugin(options: FleetRelayPluginOptions = {}): Plugin 
     startCertHelperIfNeeded();
   };
 
+  return attachRelay;
+}
+
+export function fleetRelayPlugin(options: FleetRelayPluginOptions = {}): Plugin {
+  const attachRelay = createFleetRelay(options);
   return {
     name: 'space-matters-fleet-relay',
     configureServer(server) {

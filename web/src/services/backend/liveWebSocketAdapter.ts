@@ -25,7 +25,10 @@ export class LiveWebSocketAdapter {
   private timer?: number;
   private preset?: Preset;
   private lastSeq = -1;
-  private requestedStep?: { x: number; y: number; until: number };
+  private requestedStep?: { x: number; y: number; until: number; walking?: boolean };
+  private nextWalk = 0;
+  private walkDelta = { x: 0, y: 0, time: 0 };
+  get walking() { return Boolean(this.requestedStep?.walking); }
   private samples = 0;
   private clear = 0;
   private spacing = 0;
@@ -44,6 +47,8 @@ export class LiveWebSocketAdapter {
     this.awaitingPose = false;
     this.lastSeq = -1;
     this.requestedStep = undefined;
+    this.nextWalk = 0;
+    this.walkDelta = { x: 0, y: 0, time: 0 };
     this.samples = this.clear = this.spacing = 0;
   }
 
@@ -95,7 +100,13 @@ export class LiveWebSocketAdapter {
         try { msg = JSON.parse(evt.data); }
         catch { this.fail('Invalid session JSON'); return; }
         if (msg?.event === 'error') {
+          const collision = this.walking && /Player footprint|Player path|boarding or exiting NPC/.test(msg.message);
           this.requestedStep = undefined;
+          if (collision) {
+            // A rejected footstep leaves the last authoritative pose in place.
+            this.nextWalk = performance.now() + 130;
+            return;
+          }
           this.awaitingPose = false;
           this.pendingFloor = undefined;
           onReject(msg.message);
@@ -143,6 +154,42 @@ export class LiveWebSocketAdapter {
       return config;
     } catch (e) {
       if (!controller.signal.aborted) this.fail(e instanceof Error ? e.message : 'Scenario unavailable');
+    }
+  }
+
+  // Coalesce render frames into small, collision-checked moves. Never queue
+  // a timer to move after the stick has been released.
+  walk(dx: number, dy: number, width: number, depth: number, yaw: number, pitch: number) {
+    const f = this.frame;
+    const me = f?.riders.find(r => r.id === 'player');
+    if (!f || !me || this.awaitingPose || this.pendingFloor !== undefined ||
+        f.riders.some(r => r.action === 'exit' || r.action === 'board')) return;
+    const now = performance.now();
+    const delta = this.walkDelta;
+    if (now - delta.time > 100 || dx * delta.x + dy * delta.y <= 0) delta.x = delta.y = 0;
+    delta.time = now;
+    delta.x += dx;
+    delta.y += dy;
+    if (this.requestedStep || now < this.nextWalk) return;
+    const scale = Math.min(1, 7 / Math.hypot(delta.x, delta.y));
+    this.moveTo(me.x_cm + delta.x * scale, me.y_cm + delta.y * scale, width, depth, yaw, pitch);
+  }
+
+  // A gaze destination is a single requested position. The simulation checks
+  // the entire route and the avatar footprint before the camera moves.
+  moveTo(xCm: number, yCm: number, width: number, depth: number, yaw: number, pitch: number) {
+    const f = this.frame;
+    const me = f?.riders.find(r => r.id === 'player');
+    if (!me || !f || this.awaitingPose || this.requestedStep || this.pendingFloor !== undefined ||
+        f.riders.some(r => r.action === 'exit' || r.action === 'board')) return;
+    const x = Math.max(me.width_cm / 2, Math.min(width - me.width_cm / 2, Math.round(xCm)));
+    const y = Math.max(me.depth_cm / 2, Math.min(depth - me.depth_cm / 2, Math.round(yCm)));
+    if (x === me.x_cm && y === me.y_cm) return;
+    const now = performance.now();
+    this.walkDelta.x = this.walkDelta.y = 0;
+    this.nextWalk = now + 55;
+    if (this.send({ event: 'player_state', in_cabin: true, x_cm: x, y_cm: y, yaw_rad: yaw, pitch_rad: pitch })) {
+      this.requestedStep = { x, y, until: now + 400, walking: true };
     }
   }
 

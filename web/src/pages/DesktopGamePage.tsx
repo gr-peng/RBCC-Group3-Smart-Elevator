@@ -6,7 +6,6 @@ import { ElevatorWorld } from '../scene/ElevatorWorld';
 import { CameraRig } from '../scene/CameraRig';
 import { DesktopHUD } from '../ui/DesktopHUD';
 import { DebriefModal } from '../ui/DebriefModal';
-import { SpotConfirmFlash } from '../ui/SpotConfirmFlash';
 import { usePlayerFleetSync } from '../services/sync/usePlayerFleetSync';
 
 export const DesktopGamePage: React.FC = () => {
@@ -134,7 +133,6 @@ export const DesktopGamePage: React.FC = () => {
       </Canvas>
 
       <DesktopHUD />
-      <SpotConfirmFlash />
       <DebriefModal />
     </div>
   );

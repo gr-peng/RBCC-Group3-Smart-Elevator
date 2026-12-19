@@ -5,8 +5,8 @@ import { useGameStore } from '../store/useGameStore';
 
 export interface VrOpticsConfig {
   ipdMm: number;        // 56..72 mm (default 64)
-  lensStrength: number; // -0.8..1.6 (default 0.5, 0 = flat SBS, 1.0 = Cardboard v2)
-  vrFov: number;        // 78..122 deg (default 104, controls 1:1 world scale)
+  lensStrength: number; // -0.8..1.6 (default 0.28, 0 = flat SBS)
+  vrFov: number;        // Vertical field of view, 78..128 degrees
 }
 
 interface CardboardStereoRigProps {
@@ -60,7 +60,7 @@ const DISTORT_FRAGMENT = /* glsl */ `
       gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
       return;
     }
-    float vig = mix(1.0, smoothstep(1.0, 0.90, length(uv)), uVignette);
+    float vig = mix(1.0, 1.0 - smoothstep(0.98, 1.12, length(uv)), uVignette);
     vec4 texel = texture2D(uTex, suv);
     gl_FragColor = vec4(texel.rgb * vig, 1.0);
     #include <tonemapping_fragment>
@@ -88,6 +88,8 @@ function getScreenAngleDeg(): number {
  */
 export async function requestGyroPermission(): Promise<{ granted: boolean; reason?: string }> {
   if (typeof window === 'undefined') return { granted: false, reason: 'SSR' };
+  if (!window.isSecureContext || typeof DeviceOrientationEvent === 'undefined')
+    return { granted: false, reason: 'Head tracking requires HTTPS and a motion sensor.' };
   const DOE =
     typeof DeviceOrientationEvent !== 'undefined'
       ? (DeviceOrientationEvent as unknown as {
@@ -394,7 +396,9 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
     const k2 = LENS_K2 * optics.lensStrength;
     distPipeline.distMat.uniforms.uK1.value = k1;
     distPipeline.distMat.uniforms.uK2.value = k2;
-    distPipeline.distMat.uniforms.uNorm.value = Math.max(1, 1 + k1 + k2);
+    // Cover more of the lens before the corner fade begins.
+    const radiusSquared = 1.16;
+    distPipeline.distMat.uniforms.uNorm.value = Math.max(1, 1 + k1 * radiusSquared + k2 * radiusSquared ** 2);
     // Keep soft circular "fish eyeball" vignette whenever lens correction is enabled
     distPipeline.distMat.uniforms.uVignette.value = Math.abs(optics.lensStrength) > 0.02 ? 1.0 : 0.0;
   }, [optics.lensStrength, distPipeline]);
@@ -413,7 +417,7 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
         st.setPlayerPose(st.playerXcm, st.playerYcm, EULER_SYNC.y, EULER_SYNC.x);
       }
     }
-  });
+  }, -1); // Set head direction before CameraRig computes this frame's walking vector.
 
   if (!stereoActive) return null;
   return (

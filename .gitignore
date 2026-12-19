@@ -12,4 +12,6 @@ web/certs/
 
 # Integrated local demo
 .sm-venv/
+.vr-env/
+.vr-local/
 __pycache__/

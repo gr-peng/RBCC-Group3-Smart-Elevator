@@ -240,7 +240,7 @@ export const HardwareFixtures: React.FC<HardwareFixturesProps> = React.memo(({
     const closeTex = getCopButtonTexture('►◄', closeHover, true);
 
     return (
-      <group position={[xPos, 1.18, zPos]} rotation={[0, rotY, 0]} key={side}>
+      <group position={[xPos, 1.18, zPos]} rotation={[0, rotY, 0]} key={side} userData={{ vrPanel: 'cabin' }}>
         {/* Brushed stainless architectural outer mounting bezel */}
         <mesh position={[0, 0, -0.004]}>
           <boxGeometry args={[0.31, 0.704, 0.014]} />
@@ -365,7 +365,7 @@ export const HardwareFixtures: React.FC<HardwareFixturesProps> = React.memo(({
       </group>
 
       {/* 2. Anonymous 3-Icon Hall Pad + Physical CALL ▼ Button (Right of Lobby Doors) */}
-      <group position={[hallPadX, 1.15, hallPadZ]}>
+      <group position={[hallPadX, 1.15, hallPadZ]} userData={{ vrPanel: 'lobby' }}>
         {/* Subtle brushed stainless steel rear bezel */}
         <mesh position={[0, 0, -0.014]}>
           <boxGeometry args={[0.464, 0.504, 0.018]} />
