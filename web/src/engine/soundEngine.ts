@@ -1,23 +1,49 @@
 /**
- * Procedural Web Audio API elevator soundscape & foley engine.
- * Includes:
- * - Warm bossa-nova / electric-piano waiting music loop (`waiting` / `approaching`)
- * - Approaching shaft cable hum (`approaching`)
- * - Continuous traction motor + shaft air whoosh (`riding` / going down)
- * - Subtle cabin ventilation bed (`cabin_idle`)
- * - Tactile button clicks, metallic ding-dong arrival bell, pneumatic door open/close
- *   hydraulics, floor-pass blips, full-car Doppler pass-by whoosh, ring confirm chord,
- *   soft shift cue, and ground-floor debrief chord.
+ * Authentic modern lift Web Audio API sound design.
+ * - Zero car/engine "vroom" rumble — strictly crisp tubular elevator bells ("ding! ding! ding!"),
+ *   whisper-quiet airy door glides, polite chime pips, and two quirky NPC-style elevator
+ *   Muzak lounge loops that naturally rotate between runs.
  */
 
 export type AmbientMode = 'silent' | 'waiting' | 'approaching' | 'riding' | 'cabin_idle';
+type MusicTheme = 'skyline_bossa' | 'lobby_lounge' | 'quiet_chimes';
 
 const STORAGE_KEY = 'sm.sound.muted';
 const MASTER_GAIN = 0.85;
 
 interface ActiveBed {
-  stop: (fadeSec?: number, decelPitch?: boolean) => void;
+  stop: (fadeSec?: number) => void;
 }
+
+interface MuzakBar {
+  bass: [number, number];
+  chord: number[];
+  melody: Array<[beatOffset: number, freq: number, dur: number]>;
+}
+
+// Theme A: "Skyline Bossa" (C major, cheerful retro lobby Muzak)
+const THEME_SKYLINE_BOSSA: MuzakBar[] = [
+  { bass: [130.81, 196.0], chord: [261.63, 329.63, 392.0, 493.88], melody: [[0.0, 659.25, 0.35], [0.42, 783.99, 0.25], [0.85, 659.25, 0.32], [1.28, 523.25, 0.28]] }, // Cmaj7
+  { bass: [110.0, 164.81], chord: [220.0, 277.18, 329.63, 392.0], melody: [[0.0, 698.46, 0.34], [0.55, 659.25, 0.28], [1.0, 554.37, 0.38]] }, // A7
+  { bass: [146.83, 220.0], chord: [293.66, 349.23, 440.0, 523.25], melody: [[0.0, 587.33, 0.32], [0.4, 659.25, 0.26], [0.82, 698.46, 0.36], [1.28, 587.33, 0.25]] }, // Dm7
+  { bass: [98.0, 146.83], chord: [246.94, 293.66, 349.23, 440.0], melody: [[0.0, 783.99, 0.42], [0.65, 698.46, 0.26], [1.05, 659.25, 0.45]] }, // G9
+  { bass: [164.81, 246.94], chord: [246.94, 329.63, 392.0, 493.88], melody: [[0.0, 783.99, 0.3], [0.42, 880.0, 0.25], [0.82, 783.99, 0.32], [1.22, 659.25, 0.3]] }, // Em7
+  { bass: [110.0, 164.81], chord: [220.0, 277.18, 329.63, 392.0], melody: [[0.0, 698.46, 0.35], [0.48, 659.25, 0.26], [0.95, 587.33, 0.28], [1.32, 554.37, 0.25]] }, // A7
+  { bass: [146.83, 220.0], chord: [293.66, 349.23, 440.0, 523.25], melody: [[0.0, 523.25, 0.3], [0.45, 587.33, 0.28], [0.9, 698.46, 0.35]] }, // Dm7
+  { bass: [98.0, 146.83], chord: [246.94, 329.63, 349.23, 440.0], melody: [[0.0, 659.25, 0.32], [0.45, 587.33, 0.26], [0.88, 493.88, 0.35], [1.28, 523.25, 0.32]] }, // G13
+];
+
+// Theme B: "Lobby Lounge" (F major, quirky NPC waiting-room tune)
+const THEME_LOBBY_LOUNGE: MuzakBar[] = [
+  { bass: [174.61, 130.81], chord: [261.63, 329.63, 349.23, 440.0], melody: [[0.0, 698.46, 0.28], [0.38, 880.0, 0.28], [0.82, 783.99, 0.26], [1.22, 659.25, 0.28]] }, // Fmaj7
+  { bass: [146.83, 220.0], chord: [261.63, 293.66, 349.23, 440.0], melody: [[0.0, 698.46, 0.36], [0.55, 587.33, 0.28], [1.0, 659.25, 0.35]] }, // Dm7
+  { bass: [196.0, 146.83], chord: [233.08, 293.66, 349.23, 392.0], melody: [[0.0, 783.99, 0.26], [0.4, 880.0, 0.22], [0.78, 932.33, 0.32], [1.24, 783.99, 0.28]] }, // Gm7
+  { bass: [130.81, 196.0], chord: [233.08, 261.63, 329.63, 392.0], melody: [[0.0, 659.25, 0.35], [0.48, 783.99, 0.26], [0.98, 698.46, 0.42]] }, // C7
+  { bass: [110.0, 164.81], chord: [261.63, 329.63, 392.0, 440.0], melody: [[0.0, 880.0, 0.3], [0.46, 783.99, 0.26], [0.92, 659.25, 0.32], [1.28, 783.99, 0.26]] }, // Am7
+  { bass: [146.83, 185.0], chord: [261.63, 293.66, 369.99, 440.0], melody: [[0.0, 739.99, 0.32], [0.48, 659.25, 0.26], [0.95, 587.33, 0.42]] }, // D7
+  { bass: [196.0, 146.83], chord: [233.08, 293.66, 349.23, 392.0], melody: [[0.0, 587.33, 0.26], [0.42, 698.46, 0.26], [0.88, 783.99, 0.32], [1.26, 880.0, 0.26]] }, // Gm7
+  { bass: [130.81, 196.0], chord: [233.08, 293.66, 329.63, 392.0], melody: [[0.0, 783.99, 0.34], [0.48, 659.25, 0.26], [0.92, 587.33, 0.3], [1.28, 698.46, 0.32]] }, // C9
+];
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -28,14 +54,16 @@ class SoundEngine {
   private desiredAmbient: AmbientMode = 'silent';
   private activeAmbient: AmbientMode = 'silent';
 
+  private theme: MusicTheme = 'skyline_bossa';
+  private cycleCount = 0;
   private loungeTimer: number | null = null;
   private loungeBar = 0;
-  private motorBed: ActiveBed | null = null;
-  private approachBed: ActiveBed | null = null;
-  private ventBed: ActiveBed | null = null;
+  private loungeBusGain: GainNode | null = null;
+  private cabinAirBed: ActiveBed | null = null;
 
   private lastArrivalAt = 0;
   private lastDoorAt = 0;
+  private lastDingAt = 0;
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -82,6 +110,27 @@ class SoundEngine {
     };
   }
 
+  /** Rotate NPC elevator music naturally on each new ride cycle (always starts with music). */
+  public onNewCycle(): void {
+    this.cycleCount += 1;
+    this.loungeBar = 0;
+    const slot = this.cycleCount % 5;
+    if (slot === 0 || slot === 2) {
+      this.theme = 'skyline_bossa';
+    } else if (slot === 1 || slot === 3) {
+      this.theme = 'lobby_lounge';
+    } else {
+      // ~20% of rides are calm chime-only rides so music feels like it "sometimes plays"
+      this.theme = 'quiet_chimes';
+    }
+    if (this.theme === 'quiet_chimes') {
+      this.stopLoungeLoop();
+    } else if (this.activeAmbient !== 'silent') {
+      this.startLoungeLoop();
+      this.updateLoungeGain(this.activeAmbient);
+    }
+  }
+
   /** Creates/resumes the AudioContext on a user gesture and starts any pending ambient bed. */
   public unlock(): void {
     if (this._muted || typeof window === 'undefined') return;
@@ -112,6 +161,10 @@ class SoundEngine {
       this.master = this.ctx.createGain();
       this.master.gain.value = this._muted ? 0.0001 : MASTER_GAIN;
       this.master.connect(this.ctx.destination);
+
+      this.loungeBusGain = this.ctx.createGain();
+      this.loungeBusGain.gain.value = 0.72;
+      this.loungeBusGain.connect(this.master);
     }
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
@@ -148,8 +201,57 @@ class SoundEngine {
     return buffer;
   }
 
+  /** Clean, glassy tubular elevator chime ("DING!"). */
+  private playBellNote(
+    ctx: AudioContext,
+    dest: AudioNode,
+    start: number,
+    freq: number,
+    volume: number,
+    decaySec = 0.55,
+  ): void {
+    // Pure fundamental chime
+    const fund = ctx.createOscillator();
+    const fundGain = ctx.createGain();
+    fund.type = 'sine';
+    fund.frequency.setValueAtTime(freq, start);
+    fundGain.gain.setValueAtTime(0.0001, start);
+    fundGain.gain.linearRampToValueAtTime(volume, start + 0.008);
+    fundGain.gain.exponentialRampToValueAtTime(0.0001, start + decaySec);
+    fund.connect(fundGain);
+    fundGain.connect(dest);
+    fund.start(start);
+    fund.stop(start + decaySec + 0.04);
+
+    // Gentle octave shimmer (gives the airy metallic lift-bell clarity)
+    const oct = ctx.createOscillator();
+    const octGain = ctx.createGain();
+    oct.type = 'sine';
+    oct.frequency.setValueAtTime(freq * 2, start);
+    octGain.gain.setValueAtTime(0.0001, start);
+    octGain.gain.linearRampToValueAtTime(volume * 0.24, start + 0.006);
+    octGain.gain.exponentialRampToValueAtTime(0.0001, start + decaySec * 0.52);
+    oct.connect(octGain);
+    octGain.connect(dest);
+    oct.start(start);
+    oct.stop(start + decaySec * 0.56);
+
+    // Crisp bell strike transient
+    const strike = ctx.createOscillator();
+    const strikeGain = ctx.createGain();
+    strike.type = 'triangle';
+    strike.frequency.setValueAtTime(freq * 3, start);
+    strikeGain.gain.setValueAtTime(0.0001, start);
+    strikeGain.gain.linearRampToValueAtTime(volume * 0.14, start + 0.003);
+    strikeGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.11);
+    strike.connect(strikeGain);
+    strikeGain.connect(dest);
+    strike.start(start);
+    strike.stop(start + 0.13);
+  }
+
   // ---------------------------------------------------------------------------
-  // Ambient Soundscape State Machine
+  // Ambient Soundscape State Machine (NPC Muzak + Quiet Cabin Breeze)
   // ---------------------------------------------------------------------------
 
   public setAmbient(mode: AmbientMode): void {
@@ -163,11 +265,28 @@ class SoundEngine {
       return;
     }
     if (!this.ctx || this.ctx.state === 'suspended') {
-      // Wait for user gesture unlock(); keep desiredAmbient so unlock() starts it right away.
       return;
     }
     if (mode === this.activeAmbient) return;
     this.applyAmbient(mode);
+  }
+
+  private updateLoungeGain(mode: AmbientMode): void {
+    if (!this.ctx || !this.loungeBusGain) return;
+    const now = this.ctx.currentTime;
+    // Soft in lobby, playful & clear inside the lift while riding, gently ducked when doors open
+    const target =
+      mode === 'riding'
+        ? 0.95
+        : mode === 'approaching'
+          ? 0.78
+          : mode === 'waiting'
+            ? 0.7
+            : mode === 'cabin_idle'
+              ? 0.42
+              : 0.0001;
+    this.loungeBusGain.gain.cancelScheduledValues(now);
+    this.loungeBusGain.gain.setTargetAtTime(target, now, 0.18);
   }
 
   private applyAmbient(mode: AmbientMode): void {
@@ -175,59 +294,40 @@ class SoundEngine {
       this.stopAllAmbient();
       return;
     }
-    const prev = this.activeAmbient;
     this.activeAmbient = mode;
 
-    // Waiting lounge music runs in both `waiting` and `approaching`
-    if (mode === 'waiting' || mode === 'approaching') {
+    // NPC elevator Muzak plays across lobby, approaching, riding, and softly when doors open
+    if (this.theme !== 'quiet_chimes') {
       this.startLoungeLoop();
+      this.updateLoungeGain(mode);
     } else {
       this.stopLoungeLoop();
     }
 
-    // Approaching shaft cable hum runs only in `approaching`
-    if (mode === 'approaching') {
-      this.startApproachHum();
+    // Whisper-quiet airy cabin breeze inside the lift (no engine/vroom oscillators!)
+    if (mode === 'riding' || mode === 'cabin_idle') {
+      this.startCabinAir(mode === 'riding');
     } else {
-      this.stopApproachHum();
-    }
-
-    // Going-down traction motor + shaft air runs only in `riding`
-    if (mode === 'riding') {
-      this.startRidingMotor();
-    } else if (prev === 'riding') {
-      this.stopRidingMotor(true);
-    } else {
-      this.stopRidingMotor(false);
-    }
-
-    // Cabin ventilation hum runs in `cabin_idle`
-    if (mode === 'cabin_idle') {
-      this.startVentHum();
-    } else {
-      this.stopVentHum();
+      this.stopCabinAir();
     }
   }
 
   private stopAllAmbient(): void {
-    const wasRiding = this.activeAmbient === 'riding';
     this.activeAmbient = 'silent';
     this.stopLoungeLoop();
-    this.stopApproachHum();
-    this.stopRidingMotor(wasRiding);
-    this.stopVentHum();
+    this.stopCabinAir();
   }
 
   private startLoungeLoop(): void {
     if (this.loungeTimer !== null || typeof window === 'undefined') return;
     this.playLoungeBar();
     this.loungeTimer = window.setInterval(() => {
-      if (this._muted || (this.activeAmbient !== 'waiting' && this.activeAmbient !== 'approaching')) {
+      if (this._muted || this.activeAmbient === 'silent' || this.theme === 'quiet_chimes') {
         this.stopLoungeLoop();
         return;
       }
       this.playLoungeBar();
-    }, 1600);
+    }, 1680);
   }
 
   private stopLoungeLoop(): void {
@@ -238,236 +338,109 @@ class SoundEngine {
   }
 
   private playLoungeBar(): void {
-    const handle = this.out();
-    if (!handle) return;
-    const { ctx, dest } = handle;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.loungeBusGain || ctx.state === 'suspended') return;
     const now = ctx.currentTime + 0.02;
+    const dest = this.loungeBusGain;
 
-    // Warm 4-bar bossa-nova jazz progression: Cmaj7 -> Am7 -> Dm9 -> G13
-    const chords: number[][] = [
-      [261.63, 329.63, 392.0, 493.88], // Cmaj7
-      [220.0, 261.63, 329.63, 392.0],  // Am7
-      [293.66, 349.23, 440.0, 523.25], // Dm7 (warm voicings)
-      [196.0, 246.94, 349.23, 440.0],  // G13-ish
-    ];
-    const bassNotes = [130.81, 110.0, 146.83, 98.0];
-    const idx = this.loungeBar % chords.length;
-    const chord = chords[idx];
-    const bass = bassNotes[idx];
+    const bars = this.theme === 'lobby_lounge' ? THEME_LOBBY_LOUNGE : THEME_SKYLINE_BOSSA;
+    const bar = bars[this.loungeBar % bars.length];
     this.loungeBar += 1;
 
-    // Shared warm electric-piano lowpass bus
-    const bus = ctx.createBiquadFilter();
-    bus.type = 'lowpass';
-    bus.frequency.setValueAtTime(1400, now);
-    bus.Q.setValueAtTime(0.6, now);
-    bus.connect(dest);
+    // Shared warm vintage Muzak lowpass filter
+    const chordBus = ctx.createBiquadFilter();
+    chordBus.type = 'lowpass';
+    chordBus.frequency.setValueAtTime(1650, now);
+    chordBus.Q.setValueAtTime(0.55, now);
+    chordBus.connect(dest);
 
-    // Soft electric-piano bass pulse (beats 1 and 2.5)
-    [0, 0.8].forEach((offset, i) => {
+    // 1. Soft walking pizzicato bass
+    [0, 0.84].forEach((offset, i) => {
       const t = now + offset;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(i === 0 ? bass : bass * 1.5, t);
+      osc.frequency.setValueAtTime(bar.bass[i], t);
       gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.linearRampToValueAtTime(0.042, t + 0.025);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.62);
+      gain.gain.linearRampToValueAtTime(0.048, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.56);
       osc.connect(gain);
-      gain.connect(bus);
+      gain.connect(chordBus);
       osc.start(t);
-      osc.stop(t + 0.65);
+      osc.stop(t + 0.6);
     });
 
-    // Gentle arpeggiated Rhodes-like chord notes (syncopated bossa feel)
-    const offsets = [0, 0.24, 0.56, 1.02];
-    chord.forEach((freq, n) => {
-      const t = now + offsets[n];
-      const oscA = ctx.createOscillator();
-      const oscB = ctx.createOscillator();
-      const gain = ctx.createGain();
-      oscA.type = 'sine';
-      oscB.type = 'triangle';
-      oscA.frequency.setValueAtTime(freq, t);
-      oscB.frequency.setValueAtTime(freq * 2, t);
-      const bGain = ctx.createGain();
-      bGain.gain.value = 0.14;
-      gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.linearRampToValueAtTime(0.026, t + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.88);
-      oscA.connect(gain);
-      oscB.connect(bGain);
-      bGain.connect(gain);
-      gain.connect(bus);
-      oscA.start(t);
-      oscB.start(t);
-      oscA.stop(t + 0.92);
-      oscB.stop(t + 0.92);
+    // 2. Warm Rhodes chord stabs (classic bossa comping rhythm)
+    [0.0, 0.63].forEach((offset, stabIdx) => {
+      const t = now + offset;
+      const dur = stabIdx === 0 ? 0.55 : 0.72;
+      bar.chord.forEach((freq) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.linearRampToValueAtTime(0.011, t + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        osc.connect(gain);
+        gain.connect(chordBus);
+        osc.start(t);
+        osc.stop(t + dur + 0.03);
+      });
     });
 
-    // Tiny brushed shaker ticks for light lobby rhythm
-    const shakerBuf = this.makeNoiseBuffer(ctx, 0.045, false);
-    [0, 0.4, 0.8, 1.2].forEach((offset, beat) => {
+    // 3. Quirky NPC vibraphone / celesta melody on top
+    bar.melody.forEach(([offset, freq, dur]) => {
+      const t = now + offset;
+      const vibe = ctx.createOscillator();
+      const vibeGain = ctx.createGain();
+      vibe.type = 'sine';
+      vibe.frequency.setValueAtTime(freq, t);
+      vibeGain.gain.setValueAtTime(0.0001, t);
+      vibeGain.gain.linearRampToValueAtTime(0.03, t + 0.012);
+      vibeGain.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.28);
+      vibe.connect(vibeGain);
+      vibeGain.connect(dest);
+      vibe.start(t);
+      vibe.stop(t + dur + 0.32);
+
+      // Gentle bell sparkle overtone for vibraphone character
+      const over = ctx.createOscillator();
+      const overGain = ctx.createGain();
+      over.type = 'sine';
+      over.frequency.setValueAtTime(freq * 2, t);
+      overGain.gain.setValueAtTime(0.0001, t);
+      overGain.gain.linearRampToValueAtTime(0.006, t + 0.008);
+      overGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+      over.connect(overGain);
+      overGain.connect(dest);
+      over.start(t);
+      over.stop(t + 0.2);
+    });
+
+    // 4. Tiny light bossa rim-click + brushed shaker
+    const shakerBuf = this.makeNoiseBuffer(ctx, 0.035, false);
+    [0, 0.42, 0.84, 1.26].forEach((offset, beat) => {
       const t = now + offset;
       const src = ctx.createBufferSource();
       src.buffer = shakerBuf;
       const hp = ctx.createBiquadFilter();
       hp.type = 'highpass';
-      hp.frequency.setValueAtTime(5200, t);
+      hp.frequency.setValueAtTime(5800, t);
       const gain = ctx.createGain();
-      gain.gain.setValueAtTime(beat % 2 === 0 ? 0.007 : 0.0045, t);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
+      gain.gain.setValueAtTime(beat % 2 === 0 ? 0.0065 : 0.004, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.032);
       src.connect(hp);
       hp.connect(gain);
       gain.connect(dest);
       src.start(t);
-      src.stop(t + 0.045);
+      src.stop(t + 0.04);
     });
   }
 
-  private startApproachHum(): void {
-    if (this.approachBed) return;
-    const handle = this.out();
-    if (!handle) return;
-    const { ctx, dest } = handle;
-    const now = ctx.currentTime;
-
-    const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(55, now);
-    osc.frequency.linearRampToValueAtTime(92, now + 2.4);
-
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(190, now);
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.042, now + 0.6);
-
-    osc.connect(lp);
-    lp.connect(gain);
-    gain.connect(dest);
-    osc.start(now);
-
-    this.approachBed = {
-      stop: (fadeSec = 0.25) => {
-        const t = ctx.currentTime;
-        gain.gain.cancelScheduledValues(t);
-        gain.gain.setTargetAtTime(0.0001, t, Math.max(0.02, fadeSec / 4));
-        osc.stop(t + fadeSec + 0.05);
-      },
-    };
-  }
-
-  private stopApproachHum(): void {
-    if (!this.approachBed) return;
-    this.approachBed.stop(0.25);
-    this.approachBed = null;
-  }
-
-  private startRidingMotor(): void {
-    if (this.motorBed) return;
-    const handle = this.out();
-    if (!handle) return;
-    const { ctx, dest } = handle;
-    const now = ctx.currentTime;
-
-    // Traction motor oscillator pair
-    const motorGain = ctx.createGain();
-    motorGain.gain.setValueAtTime(0.0001, now);
-    motorGain.gain.linearRampToValueAtTime(0.058, now + 0.35);
-
-    const motorFilter = ctx.createBiquadFilter();
-    motorFilter.type = 'lowpass';
-    motorFilter.frequency.setValueAtTime(240, now);
-    motorFilter.Q.setValueAtTime(1.1, now);
-
-    const oscMain = ctx.createOscillator();
-    oscMain.type = 'sine';
-    oscMain.frequency.setValueAtTime(68, now);
-    oscMain.frequency.linearRampToValueAtTime(82, now + 0.45);
-    oscMain.frequency.linearRampToValueAtTime(76, now + 1.2);
-
-    const oscHarm = ctx.createOscillator();
-    oscHarm.type = 'triangle';
-    oscHarm.frequency.setValueAtTime(136, now);
-    oscHarm.frequency.linearRampToValueAtTime(164, now + 0.45);
-    oscHarm.frequency.linearRampToValueAtTime(152, now + 1.2);
-
-    const harmGain = ctx.createGain();
-    harmGain.gain.value = 0.24;
-
-    oscMain.connect(motorFilter);
-    oscHarm.connect(harmGain);
-    harmGain.connect(motorFilter);
-    motorFilter.connect(motorGain);
-    motorGain.connect(dest);
-
-    // Shaft air whoosh noise with subtle breathing LFO
-    const airBuf = this.makeNoiseBuffer(ctx, 2.0, true);
-    const airSrc = ctx.createBufferSource();
-    airSrc.buffer = airBuf;
-    airSrc.loop = true;
-
-    const airFilter = ctx.createBiquadFilter();
-    airFilter.type = 'bandpass';
-    airFilter.frequency.setValueAtTime(280, now);
-    airFilter.Q.setValueAtTime(0.9, now);
-
-    const lfo = ctx.createOscillator();
-    lfo.type = 'sine';
-    lfo.frequency.setValueAtTime(0.6, now);
-    const lfoGain = ctx.createGain();
-    lfoGain.gain.value = 38;
-    lfo.connect(lfoGain);
-    lfoGain.connect(airFilter.frequency);
-
-    const airGain = ctx.createGain();
-    airGain.gain.setValueAtTime(0.0001, now);
-    airGain.gain.linearRampToValueAtTime(0.052, now + 0.45);
-
-    airSrc.connect(airFilter);
-    airFilter.connect(airGain);
-    airGain.connect(dest);
-
-    oscMain.start(now);
-    oscHarm.start(now);
-    airSrc.start(now);
-    lfo.start(now);
-
-    this.motorBed = {
-      stop: (fadeSec = 0.35, decelPitch = true) => {
-        const t = ctx.currentTime;
-        if (decelPitch) {
-          oscMain.frequency.cancelScheduledValues(t);
-          oscMain.frequency.setValueAtTime(oscMain.frequency.value, t);
-          oscMain.frequency.exponentialRampToValueAtTime(44, t + fadeSec);
-          oscHarm.frequency.cancelScheduledValues(t);
-          oscHarm.frequency.setValueAtTime(oscHarm.frequency.value, t);
-          oscHarm.frequency.exponentialRampToValueAtTime(88, t + fadeSec);
-        }
-        motorGain.gain.cancelScheduledValues(t);
-        motorGain.gain.setTargetAtTime(0.0001, t, Math.max(0.02, fadeSec / 3.5));
-        airGain.gain.cancelScheduledValues(t);
-        airGain.gain.setTargetAtTime(0.0001, t, Math.max(0.02, fadeSec / 3.5));
-        const end = t + fadeSec + 0.1;
-        oscMain.stop(end);
-        oscHarm.stop(end);
-        airSrc.stop(end);
-        lfo.stop(end);
-      },
-    };
-  }
-
-  private stopRidingMotor(decelPitch = true): void {
-    if (!this.motorBed) return;
-    this.motorBed.stop(0.35, decelPitch);
-    this.motorBed = null;
-  }
-
-  private startVentHum(): void {
-    if (this.ventBed) return;
+  /** Ultra-gentle high-filtered air bed (pure ventilation/shaft air, zero low-frequency engine). */
+  private startCabinAir(isRiding: boolean): void {
+    if (this.cabinAirBed) return;
     const handle = this.out();
     if (!handle) return;
     const { ctx, dest } = handle;
@@ -477,37 +450,38 @@ class SoundEngine {
     src.buffer = this.makeNoiseBuffer(ctx, 2.0, true);
     src.loop = true;
 
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(180, now);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(isRiding ? 680 : 520, now);
+    filter.Q.setValueAtTime(0.8, now);
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.022, now + 0.35);
+    gain.gain.linearRampToValueAtTime(isRiding ? 0.018 : 0.009, now + 0.4);
 
-    src.connect(lp);
-    lp.connect(gain);
+    src.connect(filter);
+    filter.connect(gain);
     gain.connect(dest);
     src.start(now);
 
-    this.ventBed = {
+    this.cabinAirBed = {
       stop: (fadeSec = 0.25) => {
         const t = ctx.currentTime;
         gain.gain.cancelScheduledValues(t);
         gain.gain.setTargetAtTime(0.0001, t, Math.max(0.02, fadeSec / 4));
-        src.stop(t + fadeSec + 0.05);
+        src.stop(t + fadeSec + 0.06);
       },
     };
   }
 
-  private stopVentHum(): void {
-    if (!this.ventBed) return;
-    this.ventBed.stop(0.25);
-    this.ventBed = null;
+  private stopCabinAir(): void {
+    if (!this.cabinAirBed) return;
+    this.cabinAirBed.stop(0.25);
+    this.cabinAirBed = null;
   }
 
   // ---------------------------------------------------------------------------
-  // One-Shot Elevator SFX (backward-compatible method signatures)
+  // Iconic Lift Bells & Foley SFX
   // ---------------------------------------------------------------------------
 
   public playButtonClick(): void {
@@ -516,36 +490,26 @@ class SoundEngine {
     const { ctx, dest } = handle;
     const now = ctx.currentTime;
 
-    // Tactile plastic switch pop
+    // Crisp backlit lift button "pip-click" (zero rumble)
+    this.playBellNote(ctx, dest, now, 1174.66, 0.055, 0.075);
+
     const noise = ctx.createBufferSource();
-    noise.buffer = this.makeNoiseBuffer(ctx, 0.018, false);
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'bandpass';
-    hp.frequency.setValueAtTime(2200, now);
-    hp.Q.setValueAtTime(1.4, now);
+    noise.buffer = this.makeNoiseBuffer(ctx, 0.012, false);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(3200, now);
+    bp.Q.setValueAtTime(1.6, now);
     const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(0.08, now);
-    nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.018);
-    noise.connect(hp);
-    hp.connect(nGain);
+    nGain.gain.setValueAtTime(0.045, now);
+    nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.012);
+    noise.connect(bp);
+    bp.connect(nGain);
     nGain.connect(dest);
     noise.start(now);
-    noise.stop(now + 0.02);
-
-    // Crisp backlit button tone
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(980, now);
-    osc.frequency.exponentialRampToValueAtTime(620, now + 0.045);
-    gain.gain.setValueAtTime(0.12, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
-    osc.connect(gain);
-    gain.connect(dest);
-    osc.start(now);
-    osc.stop(now + 0.06);
+    noise.stop(now + 0.015);
   }
 
+  /** Classic bright elevator "ding-ding!" arrival bell (mid-ride stops). */
   public playArrivalChime(): void {
     const nowMs = Date.now();
     if (nowMs - this.lastArrivalAt < 400) return;
@@ -556,35 +520,41 @@ class SoundEngine {
     const { ctx, dest } = handle;
     const now = ctx.currentTime;
 
-    // Iconic two-tone elevator ding-dong (G5 -> E5) with metallic bell overtone
-    [783.99, 659.25].forEach((freq, idx) => {
-      const start = now + idx * 0.24;
-      const fund = ctx.createOscillator();
-      const fundGain = ctx.createGain();
-      fund.type = 'sine';
-      fund.frequency.setValueAtTime(freq, start);
-      fundGain.gain.setValueAtTime(0.0001, start);
-      fundGain.gain.linearRampToValueAtTime(0.13, start + 0.012);
-      fundGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.9);
-      fund.connect(fundGain);
-      fundGain.connect(dest);
-      fund.start(start);
-      fund.stop(start + 0.94);
-
-      const bell = ctx.createOscillator();
-      const bellGain = ctx.createGain();
-      bell.type = 'sine';
-      bell.frequency.setValueAtTime(freq * 2.76, start);
-      bellGain.gain.setValueAtTime(0.0001, start);
-      bellGain.gain.linearRampToValueAtTime(0.028, start + 0.008);
-      bellGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.42);
-      bell.connect(bellGain);
-      bellGain.connect(dest);
-      bell.start(start);
-      bell.stop(start + 0.45);
-    });
+    // Clear, resonant two-tone lift bell (B5 -> G5)
+    this.playBellNote(ctx, dest, now, 987.77, 0.14, 0.72);
+    this.playBellNote(ctx, dest, now + 0.22, 783.99, 0.13, 0.85);
   }
 
+  /** Crisp triple lift chime ("ding! ding! ding!") when the lift arrives at your lobby floor. */
+  public playLiftDingDing(): void {
+    const nowMs = Date.now();
+    if (nowMs - this.lastDingAt < 500) return;
+    this.lastDingAt = nowMs;
+
+    const handle = this.out();
+    if (!handle) return;
+    const { ctx, dest } = handle;
+    const now = ctx.currentTime;
+
+    // Bright unmistakable triple-ding: E6 -> B5 -> E6
+    this.playBellNote(ctx, dest, now, 1318.51, 0.12, 0.45);
+    this.playBellNote(ctx, dest, now + 0.19, 987.77, 0.115, 0.48);
+    this.playBellNote(ctx, dest, now + 0.38, 1318.51, 0.135, 0.78);
+  }
+
+  /** Floor-passing lift indicator bell ("ding!" on each floor going down). */
+  public playFloorPassTick(floor: number): void {
+    const handle = this.out();
+    if (!handle) return;
+    const { ctx, dest } = handle;
+    const now = ctx.currentTime;
+    const clamped = Math.max(1, Math.min(12, floor));
+    // Gentle glassy chime around A5 -> C6 stepping downward with floor
+    const freq = 880 + clamped * 18;
+    this.playBellNote(ctx, dest, now, freq, 0.085, 0.38);
+  }
+
+  /** Whisper-quiet airy lift door glide (zero motor drone). */
   public playDoorSlide(opening = true): void {
     const nowMs = Date.now();
     if (nowMs - this.lastDoorAt < 350) return;
@@ -596,160 +566,109 @@ class SoundEngine {
     const now = ctx.currentTime;
 
     if (opening) {
-      // Subtle mechanical latch click
-      const latch = ctx.createOscillator();
-      const lGain = ctx.createGain();
-      latch.type = 'square';
-      latch.frequency.setValueAtTime(190, now);
-      latch.frequency.exponentialRampToValueAtTime(70, now + 0.035);
-      lGain.gain.setValueAtTime(0.03, now);
-      lGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.04);
-      latch.connect(lGain);
-      lGain.connect(dest);
-      latch.start(now);
-      latch.stop(now + 0.045);
+      // Crisp mechanical track click
+      const click = ctx.createOscillator();
+      const cGain = ctx.createGain();
+      click.type = 'triangle';
+      click.frequency.setValueAtTime(1400, now);
+      click.frequency.exponentialRampToValueAtTime(600, now + 0.018);
+      cGain.gain.setValueAtTime(0.035, now);
+      cGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.02);
+      click.connect(cGain);
+      cGain.connect(dest);
+      click.start(now);
+      click.stop(now + 0.025);
 
-      // Upward-sweeping pneumatic door slide
+      // Gentle airy door opening whisper (500 -> 750 Hz)
       const src = ctx.createBufferSource();
-      src.buffer = this.makeNoiseBuffer(ctx, 0.62, true);
+      src.buffer = this.makeNoiseBuffer(ctx, 0.45, true);
       const bp = ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(220, now);
-      bp.frequency.exponentialRampToValueAtTime(480, now + 0.56);
-      bp.Q.setValueAtTime(1.4, now);
+      bp.frequency.setValueAtTime(500, now);
+      bp.frequency.exponentialRampToValueAtTime(750, now + 0.42);
+      bp.Q.setValueAtTime(1.5, now);
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.11, now + 0.09);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.62);
+      gain.gain.linearRampToValueAtTime(0.055, now + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.44);
       src.connect(bp);
       bp.connect(gain);
       gain.connect(dest);
       src.start(now);
-      src.stop(now + 0.64);
-
-      // Soft door motor purr
-      const motor = ctx.createOscillator();
-      const mGain = ctx.createGain();
-      motor.type = 'sine';
-      motor.frequency.setValueAtTime(110, now);
-      mGain.gain.setValueAtTime(0.0001, now);
-      mGain.gain.linearRampToValueAtTime(0.025, now + 0.08);
-      mGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.54);
-      motor.connect(mGain);
-      mGain.connect(dest);
-      motor.start(now);
-      motor.stop(now + 0.58);
+      src.stop(now + 0.46);
     } else {
-      // Quiet double door-closing warning pip
-      [0, 0.14].forEach((offset) => {
-        const t = now + offset;
-        const pip = ctx.createOscillator();
-        const pGain = ctx.createGain();
-        pip.type = 'sine';
-        pip.frequency.setValueAtTime(880, t);
-        pGain.gain.setValueAtTime(0.0001, t);
-        pGain.gain.linearRampToValueAtTime(0.032, t + 0.01);
-        pGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
-        pip.connect(pGain);
-        pGain.connect(dest);
-        pip.start(t);
-        pip.stop(t + 0.1);
-      });
+      // Polite lift door-closing double chime (E6 -> C6)
+      this.playBellNote(ctx, dest, now, 1318.51, 0.055, 0.16);
+      this.playBellNote(ctx, dest, now + 0.13, 1046.5, 0.055, 0.18);
 
-      // Downward-sweeping hydraulic slide
+      // Gentle airy door closing glide (680 -> 420 Hz)
       const slideStart = now + 0.08;
       const src = ctx.createBufferSource();
-      src.buffer = this.makeNoiseBuffer(ctx, 0.65, true);
+      src.buffer = this.makeNoiseBuffer(ctx, 0.45, true);
       const bp = ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(460, slideStart);
-      bp.frequency.exponentialRampToValueAtTime(200, slideStart + 0.6);
+      bp.frequency.setValueAtTime(680, slideStart);
+      bp.frequency.exponentialRampToValueAtTime(420, slideStart + 0.42);
       bp.Q.setValueAtTime(1.5, slideStart);
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.001, slideStart);
-      gain.gain.linearRampToValueAtTime(0.11, slideStart + 0.1);
-      gain.gain.exponentialRampToValueAtTime(0.0001, slideStart + 0.64);
+      gain.gain.linearRampToValueAtTime(0.052, slideStart + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.0001, slideStart + 0.44);
       src.connect(bp);
       bp.connect(gain);
       gain.connect(dest);
       src.start(slideStart);
-      src.stop(slideStart + 0.66);
+      src.stop(slideStart + 0.46);
 
-      // Gentle magnetic seal thud at the end
-      const sealT = slideStart + 0.56;
-      const thud = ctx.createOscillator();
-      const tGain = ctx.createGain();
-      thud.type = 'sine';
-      thud.frequency.setValueAtTime(75, sealT);
-      thud.frequency.exponentialRampToValueAtTime(42, sealT + 0.09);
-      tGain.gain.setValueAtTime(0.075, sealT);
-      tGain.gain.exponentialRampToValueAtTime(0.0001, sealT + 0.11);
-      thud.connect(tGain);
-      tGain.connect(dest);
-      thud.start(sealT);
-      thud.stop(sealT + 0.13);
+      // Tiny soft latch click when doors meet
+      const latchT = slideStart + 0.4;
+      const latch = ctx.createOscillator();
+      const lGain = ctx.createGain();
+      latch.type = 'triangle';
+      latch.frequency.setValueAtTime(920, latchT);
+      latch.frequency.exponentialRampToValueAtTime(420, latchT + 0.02);
+      lGain.gain.setValueAtTime(0.028, latchT);
+      lGain.gain.exponentialRampToValueAtTime(0.0001, latchT + 0.025);
+      latch.connect(lGain);
+      lGain.connect(dest);
+      latch.start(latchT);
+      latch.stop(latchT + 0.03);
     }
   }
 
-  public playFloorPassTick(floor: number): void {
-    const handle = this.out();
-    if (!handle) return;
-    const { ctx, dest } = handle;
-    const now = ctx.currentTime;
-    const freq = 420 + Math.max(1, Math.min(12, floor)) * 24;
-
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq, now);
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.048, now + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
-    osc.connect(gain);
-    gain.connect(dest);
-    osc.start(now);
-    osc.stop(now + 0.085);
-  }
-
+  /** Muffled passing-lift shaft chime + subtle airy draft (zero car engine rumble!). */
   public playPassByWhoosh(): void {
     const handle = this.out();
     if (!handle) return;
     const { ctx, dest } = handle;
     const now = ctx.currentTime;
 
-    // Doppler shaft rush
+    // Quiet low-passed distant "ding-dong" of another lift gliding past
+    const muffle = ctx.createBiquadFilter();
+    muffle.type = 'lowpass';
+    muffle.frequency.setValueAtTime(950, now);
+    muffle.connect(dest);
+    this.playBellNote(ctx, muffle, now + 0.08, 783.99, 0.045, 0.36);
+    this.playBellNote(ctx, muffle, now + 0.24, 659.25, 0.04, 0.4);
+
+    // Subtle high airy shaft draft (600 -> 950 -> 500 Hz)
     const src = ctx.createBufferSource();
-    src.buffer = this.makeNoiseBuffer(ctx, 0.85, true);
+    src.buffer = this.makeNoiseBuffer(ctx, 0.55, true);
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(160, now);
-    bp.frequency.exponentialRampToValueAtTime(520, now + 0.36);
-    bp.frequency.exponentialRampToValueAtTime(140, now + 0.82);
-    bp.Q.setValueAtTime(1.2, now);
+    bp.frequency.setValueAtTime(600, now);
+    bp.frequency.exponentialRampToValueAtTime(950, now + 0.26);
+    bp.frequency.exponentialRampToValueAtTime(500, now + 0.52);
+    bp.Q.setValueAtTime(1.1, now);
     const nGain = ctx.createGain();
     nGain.gain.setValueAtTime(0.001, now);
-    nGain.gain.linearRampToValueAtTime(0.16, now + 0.34);
-    nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.84);
+    nGain.gain.linearRampToValueAtTime(0.045, now + 0.24);
+    nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.54);
     src.connect(bp);
     bp.connect(nGain);
     nGain.connect(dest);
     src.start(now);
-    src.stop(now + 0.86);
-
-    // Subtle low rumble Doppler sweep
-    const rumble = ctx.createOscillator();
-    const rGain = ctx.createGain();
-    rumble.type = 'sine';
-    rumble.frequency.setValueAtTime(90, now);
-    rumble.frequency.linearRampToValueAtTime(125, now + 0.35);
-    rumble.frequency.exponentialRampToValueAtTime(55, now + 0.82);
-    rGain.gain.setValueAtTime(0.001, now);
-    rGain.gain.linearRampToValueAtTime(0.06, now + 0.32);
-    rGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.82);
-    rumble.connect(rGain);
-    rGain.connect(dest);
-    rumble.start(now);
-    rumble.stop(now + 0.85);
+    src.stop(now + 0.56);
   }
 
   public playSpotConfirm(): void {
@@ -758,20 +677,9 @@ class SoundEngine {
     const { ctx, dest } = handle;
     const now = ctx.currentTime;
 
-    // Pleasant ascending 3-note chord arpeggio (C5 -> E5 -> G5)
-    [523.25, 659.25, 783.99].forEach((freq, i) => {
-      const start = now + i * 0.055;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, start);
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.linearRampToValueAtTime(0.075, start + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.32);
-      osc.connect(gain);
-      gain.connect(dest);
-      osc.start(start);
-      osc.stop(start + 0.35);
+    // Ascending 3-note bell chime (C6 -> E6 -> G6)
+    [1046.5, 1318.51, 1567.98].forEach((freq, i) => {
+      this.playBellNote(ctx, dest, now + i * 0.06, freq, 0.068, 0.32);
     });
   }
 
@@ -781,21 +689,9 @@ class SoundEngine {
     const { ctx, dest } = handle;
     const now = ctx.currentTime;
 
-    // Gentle two-note marimba/wooden chime (D5 -> G5)
-    [587.33, 783.99].forEach((freq, i) => {
-      const start = now + i * 0.085;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, start);
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.linearRampToValueAtTime(0.055, start + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22);
-      osc.connect(gain);
-      gain.connect(dest);
-      osc.start(start);
-      osc.stop(start + 0.24);
-    });
+    // Gentle two-note lift bell cue (D6 -> A5)
+    this.playBellNote(ctx, dest, now, 1174.66, 0.055, 0.24);
+    this.playBellNote(ctx, dest, now + 0.1, 880.0, 0.052, 0.28);
   }
 
   public playDebriefChime(goodScore = true): void {
@@ -804,20 +700,12 @@ class SoundEngine {
     const { ctx, dest } = handle;
     const now = ctx.currentTime;
 
-    const notes = goodScore ? [523.25, 659.25, 783.99, 1046.5] : [523.25, 587.33, 783.99];
+    // Bright resolving arrival chord (ground floor lobby!)
+    const notes = goodScore
+      ? [783.99, 987.77, 1174.66, 1567.98]
+      : [659.25, 783.99, 1046.5];
     notes.forEach((freq, i) => {
-      const start = now + i * 0.07;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, start);
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.linearRampToValueAtTime(0.075, start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 1.05);
-      osc.connect(gain);
-      gain.connect(dest);
-      osc.start(start);
-      osc.stop(start + 1.1);
+      this.playBellNote(ctx, dest, now + i * 0.09, freq, 0.085, 0.95);
     });
   }
 }

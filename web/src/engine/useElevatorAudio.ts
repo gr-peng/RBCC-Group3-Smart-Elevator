@@ -59,7 +59,9 @@ export function useElevatorAudio(): void {
     prevPhaseRef.current = phase;
     if (prevPhase === phase) return;
 
-    if (prevPhase === 'riding' && (phase === 'doors_open' || phase === 'mid_ride_shift')) {
+    if (prevPhase === 'pre_arrival' && phase === 'doors_open') {
+      soundEngine.playLiftDingDing();
+    } else if (prevPhase === 'riding' && (phase === 'doors_open' || phase === 'mid_ride_shift')) {
       soundEngine.playArrivalChime();
     } else if (
       (prevPhase === 'doors_open' || prevPhase === 'boarding' || prevPhase === 'mid_ride_shift') &&
@@ -70,6 +72,8 @@ export function useElevatorAudio(): void {
       soundEngine.playPassByWhoosh();
     } else if (prevPhase !== 'debrief' && phase === 'debrief') {
       soundEngine.playDebriefChime(spaceScore >= 75);
+    } else if (prevPhase === 'debrief' && phase === 'lobby') {
+      soundEngine.onNewCycle();
     }
   }, [phase, spaceScore]);
 
