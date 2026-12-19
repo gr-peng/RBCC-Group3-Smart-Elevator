@@ -214,6 +214,9 @@ export type AdminCommandAction =
   | {
       kind: 'rename_device';
       deviceName: string;
+    }
+  | {
+      kind: 'recenter_vr';
     };
 
 export interface AdminCommandMessage {

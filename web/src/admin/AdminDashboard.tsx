@@ -30,10 +30,12 @@ import { QRCodeSVG } from 'qrcode.react';
 import { QrJoinModal } from './QrJoinModal';
 import { FleetSimulator } from './FleetSimulator';
 import { QwenVisionPanel } from './QwenVisionPanel';
+import { JudgeSwapBar } from './JudgeSwapBar';
 
 export const AdminDashboard: React.FC = () => {
   const relayRef = useRef<LocalRelayAdapter | null>(null);
   const simRef = useRef<FleetSimulator | null>(null);
+  const unmatchedBackendSinceRef = useRef<Map<string, number>>(new Map());
   const [showQr, setShowQr] = useState(false);
   const [phoneLink, setPhoneLink] = useState<string>();
   const [adminQr, setAdminQr] = useState(() => new URLSearchParams(location.search).get('lan') === '1');
@@ -127,31 +129,53 @@ export const AdminDashboard: React.FC = () => {
   }, [applySnapshot, pruneStaleDevices, removeDevice, setTransport, updatePreview, upsertTelemetry]);
 
   const directBackendRecords = useMemo<FleetDeviceRecord[]>(() => {
+    const now = Date.now();
+    const devices = Object.values(devicesMap);
+    const anyRelayConnecting = devices.some((d) => d.telemetry.backendStatus === 'connecting');
     const relaySessionIds = new Set(
-      Object.values(devicesMap)
+      devices
         .map((d) => d.telemetry.backendSessionId)
         .filter((id): id is string => Boolean(id)),
     );
+    const activeIds = new Set(backendHealth.sessions.map((s) => s.session_id));
+    for (const id of Array.from(unmatchedBackendSinceRef.current.keys())) {
+      if (!activeIds.has(id) || relaySessionIds.has(id)) {
+        unmatchedBackendSinceRef.current.delete(id);
+      }
+    }
     return backendHealth.sessions
-      .filter((s) => !relaySessionIds.has(s.session_id))
+      .filter((s) => {
+        if (relaySessionIds.has(s.session_id)) return false;
+        const firstSeen = unmatchedBackendSinceRef.current.get(s.session_id);
+        if (firstSeen === undefined) {
+          unmatchedBackendSinceRef.current.set(s.session_id, now);
+          return false;
+        }
+        return !anyRelayConnecting && now - firstSeen >= 4000;
+      })
       .map((s) => ({ telemetry: backendSessionToTelemetry(s), preview: null }));
   }, [backendHealth.sessions, devicesMap]);
 
   const deviceList = useMemo(
     () =>
       [...Object.values(devicesMap), ...directBackendRecords].sort(
-        (a, b) => a.telemetry.connectedAt - b.telemetry.connectedAt,
+        (a, b) =>
+          a.telemetry.connectedAt - b.telemetry.connectedAt ||
+          a.telemetry.deviceId.localeCompare(b.telemetry.deviceId),
       ),
     [devicesMap, directBackendRecords],
   );
 
   const headset = deviceList.find(d => d.telemetry.mode === 'mobile-vr-stereo' || d.telemetry.mode === 'mobile-webxr')?.telemetry.deviceId;
   useEffect(() => {
-    if (headset) {
-      setSelectedDeviceId(headset);
-      setShowQr(false);
+    if (headset) setShowQr(false);
+  }, [headset]);
+  // Keep selected device pinned so 2-user cards and cameras never bounce unpredictably
+  useEffect(() => {
+    if (deviceList.length && !deviceList.some(d => d.telemetry.deviceId === selectedDeviceId)) {
+      setSelectedDeviceId(headset ?? deviceList[0].telemetry.deviceId);
     }
-  }, [headset, setSelectedDeviceId]);
+  }, [headset, deviceList, selectedDeviceId, setSelectedDeviceId]);
 
   const selectedRecord = selectedDeviceId
     ? deviceList.find((d) => d.telemetry.deviceId === selectedDeviceId) ?? deviceList[0] ?? null
@@ -476,6 +500,9 @@ export const AdminDashboard: React.FC = () => {
         </div>
       </div>
 
+      {/* 4-JUDGE 2-MIN + 2-MIN HEADSET SWAP & SCOREBOARD */}
+      <JudgeSwapBar devices={deviceList} onDispatchCommand={dispatchCommand} />
+
       {/* 16-SCENARIO COVERAGE & QUICK-FILTER STRIP */}
       <div className="flex items-center gap-1.5 overflow-x-auto border-b border-ink/30 bg-concrete/70 px-4 py-1.5 font-mono text-[10px]">
         <span className="shrink-0 font-bold text-ink/70">16 SCENARIOS:</span>
@@ -506,7 +533,9 @@ export const AdminDashboard: React.FC = () => {
       <QwenVisionPanel
         backendHealth={backendHealth}
         phoneLink={phoneLink}
+        devices={deviceList.map((d) => d.telemetry)}
         selectedDevice={selectedRecord?.telemetry ?? null}
+        onSelectDevice={setSelectedDeviceId}
         suspendWebGL={Boolean(spectatingRecord)}
         onScanComplete={() => void refreshBackendStatus()}
       />

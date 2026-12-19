@@ -66,6 +66,8 @@ function defaultDeviceId(): string {
   return id;
 }
 
+const SESSION_CONNECTED_AT = Date.now();
+
 function defaultDeviceLabel(mode: ClientDeviceMode): string {
   if (typeof navigator === 'undefined') return 'Desktop-01';
   const ua = navigator.userAgent;
@@ -307,6 +309,7 @@ export interface GameStoreState {
   runNumber: number;
   /** Increments each time the player lands in YOUR SPOT / their new ring. */
   spotConfirmNonce: number;
+  remoteRecenterNonce: number;
   midShiftFollowed: boolean;
   /** Spot captured when the doors open, so YOUR SPOT stays put once the player is inside. */
   lockedSpot: IncomingSpot | null;
@@ -1769,6 +1772,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     loopHeld: false,
     runNumber: 1,
     spotConfirmNonce: 0,
+    remoteRecenterNonce: 0,
     midShiftFollowed: false,
     lockedSpot: null,
     snapQueue: [],
@@ -2583,6 +2587,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           case 'rename_device':
             state.setDeviceName(action.deviceName);
             break;
+          case 'recenter_vr':
+            set((s) => ({ remoteRecenterNonce: s.remoteRecenterNonce + 1 }));
+            state.showToast('Operator recentered VR view');
+            break;
           case 'send_toast':
             state.showToast(action.message, 6000);
             break;
@@ -2718,7 +2726,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         backendStatus,
         backendSessionId: connectionStatus === 'live_sim' && sessionId ? sessionId : undefined,
         solverLatencyMs: lastSolverLatencyMs,
-        connectedAt: Date.now(),
+        connectedAt: SESSION_CONNECTED_AT,
         updatedAt: Date.now(),
         fps: s.fps,
         paused: s.paused,

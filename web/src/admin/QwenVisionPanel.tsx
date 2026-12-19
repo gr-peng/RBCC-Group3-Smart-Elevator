@@ -50,7 +50,9 @@ function simulatedScan(d: DeviceTelemetry): CabinScanResult {
 interface QwenVisionPanelProps {
   phoneLink?: string;
   backendHealth: BackendHealthSnapshot;
+  devices: DeviceTelemetry[];
   selectedDevice: DeviceTelemetry | null;
+  onSelectDevice: (deviceId: string) => void;
   suspendWebGL?: boolean;
   onScanComplete: () => void;
 }
@@ -428,9 +430,10 @@ function renderTestPropBase64(kind: TestPropKind): string {
 }
 
 const OverheadCameraRig: React.FC<{
+  deviceId: string;
   liftType: DeviceTelemetry['liftType'];
-  captureRef: React.MutableRefObject<(() => string | null) | null>;
-}> = ({ liftType, captureRef }) => {
+  captureMapRef: React.MutableRefObject<Map<string, () => string | null>>;
+}> = ({ deviceId, liftType, captureMapRef }) => {
   const { camera, gl, scene } = useThree();
   const spec = getLiftSpec(liftType);
 
@@ -443,7 +446,8 @@ const OverheadCameraRig: React.FC<{
   }, [camera, spec.width_cm, spec.depth_cm]);
 
   useEffect(() => {
-    captureRef.current = () => {
+    const map = captureMapRef.current;
+    map.set(deviceId, () => {
       try {
         gl.render(scene, camera);
         const src = gl.domElement;
@@ -462,11 +466,11 @@ const OverheadCameraRig: React.FC<{
       } catch {
         return null;
       }
-    };
+    });
     return () => {
-      captureRef.current = null;
+      map.delete(deviceId);
     };
-  }, [camera, captureRef, gl, scene]);
+  }, [camera, captureMapRef, deviceId, gl, scene]);
 
   return null;
 };
@@ -633,8 +637,10 @@ export const BoundingBoxPreview: React.FC<{
 
 export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
   backendHealth,
+  devices,
   selectedDevice,
   phoneLink,
+  onSelectDevice,
   suspendWebGL = false,
   onScanComplete,
 }) => {
@@ -647,11 +653,37 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
     (selectedDevice?.mode === 'mobile-vr-stereo' || selectedDevice?.mode === 'mobile-webxr'));
   const [testProp, setTestProp] = useState<TestPropKind>('suitcase');
   const [scanning, setScanning] = useState(false);
+  const [scanningDeviceId, setScanningDeviceId] = useState<string | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanNotice, setScanNotice] = useState<string | null>(null);
-  const [localScan, setLocalScan] = useState<CabinScanResult | null>(null);
+  const [localScans, setLocalScans] = useState<Record<string, CabinScanResult>>({});
   const [localDet, setLocalDet] = useState<QwenDetectionTelemetry | null>(null);
-  const captureRef = useRef<(() => string | null) | null>(null);
+  const captureMapRef = useRef<Map<string, () => string | null>>(new Map());
+  const autoIdxRef = useRef(0);
+
+  // Show up to 2 overhead ceiling cameras side-by-side (prioritizing VR headsets, then real players)
+  const cameraDevices = useMemo(() => {
+    const priority = (d: DeviceTelemetry) =>
+      d.mode === 'mobile-vr-stereo' || d.mode === 'mobile-webxr'
+        ? 0
+        : !d.isSimulated
+          ? 1
+          : 2;
+    const ordered = [...devices].sort(
+      (a, b) =>
+        priority(a) - priority(b) ||
+        a.connectedAt - b.connectedAt ||
+        a.deviceId.localeCompare(b.deviceId),
+    );
+    if (ordered.length <= 2) return ordered;
+    if (selectedDevice) {
+      const rest = ordered.filter((d) => d.deviceId !== selectedDevice.deviceId);
+      return [selectedDevice, rest[0]].sort(
+        (a, b) => a.connectedAt - b.connectedAt || a.deviceId.localeCompare(b.deviceId),
+      );
+    }
+    return ordered.slice(0, 2);
+  }, [devices, selectedDevice]);
 
   const selectedPropPreviewUrl = useMemo(
     () => `data:image/png;base64,${renderTestPropBase64(testProp)}`,
@@ -660,12 +692,24 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
 
   const cabinScans = useMemo(() => {
     const map = new Map<string, CabinScanResult>();
-    if (localScan) map.set(localScan.id, localScan);
+    for (const s of Object.values(localScans)) {
+      map.set(s.id, s);
+    }
     for (const s of backendHealth.cabinScans) {
       map.set(s.id, s);
     }
     return Array.from(map.values()).sort((a, b) => b.timestamp_ms - a.timestamp_ms);
-  }, [backendHealth.cabinScans, localScan]);
+  }, [backendHealth.cabinScans, localScans]);
+
+  const latestScanByDevice = useMemo(() => {
+    const map = new Map<string, CabinScanResult>();
+    for (const s of cabinScans) {
+      if (s.device_id && !map.has(s.device_id)) {
+        map.set(s.device_id, s);
+      }
+    }
+    return map;
+  }, [cabinScans]);
 
   const simulated = backendHealth.qwenState === 'disabled';
   const savedScan = useMemo(() => {
@@ -674,8 +718,12 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
       const found = cabinScans.find((s) => s.id === selectedScanId);
       if (found) return found;
     }
+    if (selectedDevice) {
+      const byDev = latestScanByDevice.get(selectedDevice.deviceId);
+      if (byDev) return byDev;
+    }
     return cabinScans[0];
-  }, [cabinScans, selectedScanId]);
+  }, [cabinScans, latestScanByDevice, selectedDevice, selectedScanId]);
 
   const activeScan = simulated ? (selectedDevice ? simulatedScan(selectedDevice) : null) : savedScan;
   const detections = useMemo(() => {
@@ -704,14 +752,42 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
     return detections[0];
   }, [detections, selectedDetId]);
 
-  const runCabinScan = useCallback(async () => {
+  const captureAndScanDevice = useCallback(async (dev: DeviceTelemetry): Promise<CabinScanResult> => {
+    const fn = captureMapRef.current.get(dev.deviceId);
+    if (!fn) {
+      throw new Error(`Camera for ${dev.deviceName} is still initializing.`);
+    }
+    const pngBase64 = fn();
+    if (!pngBase64) {
+      throw new Error(`Failed to capture frame for ${dev.deviceName}.`);
+    }
+    const res = await fetch('/api/ai/detect-cabin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        image_png_base64: pngBase64,
+        lift_type: dev.liftType,
+        device_id: dev.deviceId,
+        scenario_id: dev.scenarioId,
+        floor: dev.currentFloor,
+      }),
+    });
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '');
+      throw new Error(`HTTP ${res.status}${errBody ? `: ${errBody.slice(0, 140)}` : ''}`);
+    }
+    return (await res.json()) as CabinScanResult;
+  }, []);
+
+  const runCabinScan = useCallback(async (targetOverride?: DeviceTelemetry) => {
+    const dev = targetOverride ?? selectedDevice ?? cameraDevices[0] ?? null;
     setScanError(null);
     setScanNotice(null);
     if (!backendHealth.online) {
       setScanError('FastAPI backend is offline — start it with python3 run_colab.py start.');
       return;
     }
-    if (!selectedDevice) {
+    if (!dev) {
       setScanError('No active device selected — connect a player or click Launch 4-Device Demo Fleet.');
       return;
     }
@@ -719,59 +795,74 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
       setScanError('Close the 3D Spectator modal to capture from the overhead camera.');
       return;
     }
-    if (!captureRef.current) {
-      setScanError('Overhead camera is still initializing — try again in a second.');
-      return;
-    }
-    const pngBase64 = captureRef.current();
-    if (!pngBase64) {
-      setScanError('Failed to capture frame from overhead camera WebGL canvas.');
-      return;
-    }
     setScanning(true);
+    setScanningDeviceId(dev.deviceId);
     try {
-      const res = await fetch('/api/ai/detect-cabin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          image_png_base64: pngBase64,
-          lift_type: selectedDevice.liftType,
-          device_id: selectedDevice.deviceId,
-          scenario_id: selectedDevice.scenarioId,
-          floor: selectedDevice.currentFloor,
-        }),
-      });
-      if (!res.ok) {
-        const errBody = await res.text().catch(() => '');
-        throw new Error(`HTTP ${res.status}${errBody ? `: ${errBody.slice(0, 140)}` : ''}`);
-      }
-      const json = (await res.json()) as CabinScanResult;
-      setLocalScan(json);
+      const json = await captureAndScanDevice(dev);
+      setLocalScans((prev) => ({ ...prev, [dev.deviceId]: json }));
       setSelectedScanId(json.id);
       setScanNotice(
-        `Scanned F${json.floor} · ${json.objects.length} object(s) in ${(json.latency_ms / 1000).toFixed(1)}s (${json.provider.toUpperCase()})`,
+        `Scanned ${dev.deviceName} F${json.floor} · ${json.objects.length} object(s) in ${(json.latency_ms / 1000).toFixed(1)}s (${json.provider.toUpperCase()})`,
       );
       onScanComplete();
     } catch (e) {
       setScanError(e instanceof Error ? e.message : 'Overhead scan failed');
     } finally {
       setScanning(false);
+      setScanningDeviceId(null);
     }
-  }, [backendHealth.online, onScanComplete, selectedDevice, suspendWebGL]);
+  }, [backendHealth.online, cameraDevices, captureAndScanDevice, onScanComplete, selectedDevice, suspendWebGL]);
+
+  const runScanAllCameras = useCallback(async () => {
+    if (cameraDevices.length <= 1) {
+      await runCabinScan(cameraDevices[0]);
+      return;
+    }
+    setScanError(null);
+    setScanNotice(null);
+    if (!backendHealth.online) {
+      setScanError('FastAPI backend is offline — start it with python3 run_colab.py start.');
+      return;
+    }
+    if (suspendWebGL) {
+      setScanError('Close the 3D Spectator modal to capture from overhead cameras.');
+      return;
+    }
+    setScanning(true);
+    const summaries: string[] = [];
+    try {
+      for (const dev of cameraDevices) {
+        setScanningDeviceId(dev.deviceId);
+        const json = await captureAndScanDevice(dev);
+        setLocalScans((prev) => ({ ...prev, [dev.deviceId]: json }));
+        setSelectedScanId(json.id);
+        summaries.push(`${dev.deviceName}: ${json.objects.length} obj (${(json.latency_ms / 1000).toFixed(1)}s)`);
+      }
+      setScanNotice(`Scanned ${cameraDevices.length} cams · ${summaries.join(' | ')}`);
+      onScanComplete();
+    } catch (e) {
+      setScanError(e instanceof Error ? e.message : 'Dual camera scan failed');
+    } finally {
+      setScanning(false);
+      setScanningDeviceId(null);
+    }
+  }, [backendHealth.online, cameraDevices, captureAndScanDevice, onScanComplete, runCabinScan, suspendWebGL]);
 
   // Pose packets arrive many times per second. Keep one stable scan clock.
   const tick = useRef<() => void>(() => {});
   tick.current = () => {
-    if (!document.hidden && !scanning && captureRef.current && selectedDevice?.backendStatus !== 'connecting')
-      void runCabinScan();
+    if (document.hidden || scanning || !cameraDevices.length) return;
+    const next = cameraDevices[autoIdxRef.current++ % cameraDevices.length];
+    if (captureMapRef.current.has(next.deviceId) && next.backendStatus !== 'connecting')
+      void runCabinScan(next);
   };
   const deviceId = selectedDevice?.deviceId;
   useEffect(() => {
-    if (!autoScan || !backendHealth.online || !deviceId || suspendWebGL || tab === 'prop_triage') return;
+    if (simulated || !autoScan || !backendHealth.online || !deviceId || suspendWebGL || tab === 'prop_triage') return;
     const first = window.setTimeout(() => tick.current(), 1800);
     const id = window.setInterval(() => tick.current(), 8000);
     return () => { window.clearTimeout(first); window.clearInterval(id); };
-  }, [autoScan, backendHealth.online, deviceId, suspendWebGL, tab]);
+  }, [simulated, autoScan, backendHealth.online, deviceId, suspendWebGL, tab]);
 
   const runPropScan = useCallback(async (propOverride?: TestPropKind) => {
     const kind = propOverride ?? testProp;
@@ -812,12 +903,6 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
       setScanning(false);
     }
   }, [backendHealth.online, onScanComplete, testProp]);
-
-  const scanMatchesDevice =
-    activeScan && (!selectedDevice || !activeScan.device_id || activeScan.device_id === selectedDevice.deviceId) &&
-    (!selectedDevice || (!activeScan.scenario_id || activeScan.scenario_id === selectedDevice.scenarioId) &&
-      activeScan.floor === selectedDevice.currentFloor);
-  const liveOverlayObjects = scanMatchesDevice ? activeScan.objects : [];
 
   return (
     <section className="border-b-2 border-ink bg-white px-4 py-3">
@@ -909,12 +994,16 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
               </button>
               <button
                 type="button"
-                disabled={scanning || !backendHealth.online || !selectedDevice || suspendWebGL}
-                onClick={() => void runCabinScan()}
+                disabled={scanning || !backendHealth.online || cameraDevices.length === 0 || suspendWebGL}
+                onClick={() => void runScanAllCameras()}
                 className="swiss-btn flex items-center gap-1 bg-signal px-2.5 py-1 text-ink disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {scanning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Camera className="h-3.5 w-3.5" />}
-                {scanning ? 'Detecting…' : 'Scan Top Camera with Qwen'}
+                {scanning
+                  ? 'Detecting…'
+                  : cameraDevices.length >= 2
+                    ? 'Scan Both Cams with Qwen'
+                    : 'Scan Top Camera with Qwen'}
               </button>
             </>
           )}
@@ -940,96 +1029,147 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
         </div>
       )}
 
-      {/* TAB 1 & TAB 2: Overhead Ceiling Camera + Exact Frozen Input Frame with Multi-Object BBoxes */}
+      {/* TAB 1 & TAB 2: Dual Side-by-Side Overhead Ceiling Cameras (Shows BOTH Users!) + Frozen Input Frames */}
       {tab !== 'prop_triage' ? (
         <div className="flex flex-wrap items-start gap-4">
-          {/* Square 256×256 Top-Down View + BBox SVG Overlay (Canvas stays mounted across both tabs!) */}
-          <div className="relative h-64 w-64 shrink-0 overflow-hidden border-2 border-ink bg-slatefloor">
-            {suspendWebGL ? (
-              <div className="flex h-full items-center justify-center p-4 text-center font-mono text-[11px] text-concrete/75">
-                Overhead preview paused while 3D Spectator modal is open.
-              </div>
-            ) : !selectedDevice ? (
-              <div className="flex h-full items-center justify-center p-4 text-center font-mono text-[11px] text-concrete/75">
-                Connect a device or click <strong>Launch 4-Device Demo Fleet</strong> to feed the overhead ceiling camera.
-              </div>
-            ) : (
-              <>
-                <Canvas
-                  dpr={1}
-                  gl={{
-                    antialias: true,
-                    preserveDrawingBuffer: true,
-                    powerPreference: 'high-performance',
-                    stencil: false,
-                  }}
-                  camera={{ fov: 52, near: 0.1, far: 40, position: [0, 3.8, 1.3] }}
-                >
-                  <ElevatorWorld
-                    liftType={selectedDevice.liftType}
-                    cameraMode="overhead_tof"
-                    phase={selectedDevice.phase}
-                    currentFloor={selectedDevice.currentFloor}
-                    doorOpenProgress={selectedDevice.doorOpenProgress}
-                    preArrivalSec={selectedDevice.preArrivalSec}
-                    guidanceEnabled={selectedDevice.guidanceEnabled}
-                    lobbyStatus={selectedDevice.lobbyStatus}
-                    hallRequestSelected={null}
-                    pressedFloors={[selectedDevice.targetFloor]}
-                    playerPersona={selectedDevice.playerPersona}
-                    playerXcm={selectedDevice.playerXcm}
-                    playerYcm={selectedDevice.playerYcm}
-                    playerYawRad={selectedDevice.playerYawRad}
-                    riders={selectedDevice.riders}
-                    shiftAssignments={selectedDevice.shiftAssignments}
-                    incomingSpot={selectedDevice.incomingSpot}
-                    clearCorridorPoly={selectedDevice.clearCorridorPoly}
-                    exitCorridorPoly={selectedDevice.exitCorridorPoly}
-                    externalLobbyState={selectedDevice.externalLobbyState}
-                    cabinShaftYOffsetM={selectedDevice.cabinShaftYOffsetM ?? 0}
-                    transomCarFloor={selectedDevice.transomCarFloor ?? selectedDevice.currentFloor}
-                    playerInCabin={selectedDevice.playerInCabin}
-                    forceShowPlayerAvatar
-                  />
-                  <OverheadCameraRig liftType={selectedDevice.liftType} captureRef={captureRef} />
-                </Canvas>
-                {tab === 'live_top' && (
-                  <MultiBoxOverlay simulated={simulated} objects={liveOverlayObjects} hoveredIdx={hoveredObjIdx} />
-                )}
-              </>
-            )}
-
-            {/* Layer frozen Qwen input frame + BBoxes over the live canvas (keeping canvas mounted!) */}
-            {tab === 'input_frame' && (
-              <div className="absolute inset-0 z-10 bg-slatefloor">
-                {activeScan ? (
-                  <>
-                    <img
-                      src={activeScan.image_data_url}
-                      alt="Exact overhead frame sent to Qwen3-VL"
-                      className="h-full w-full bg-slatefloor object-contain"
-                    />
-                    <MultiBoxOverlay objects={activeScan.objects} hoveredIdx={hoveredObjIdx} />
-                  </>
-                ) : (
-                  <div className="flex h-full items-center justify-center p-4 text-center font-mono text-[11px] text-concrete/75">
-                    No frozen Qwen input frame yet. Click <strong>Scan Top Camera with Qwen</strong>.
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Corner overlay caption */}
-            <div className="pointer-events-none absolute left-1 top-1 z-20 border border-black bg-slatefloor/90 px-1.5 py-0.5 font-mono text-[9px] font-bold text-signal">
-              {tab === 'live_top'
-                ? selectedDevice
-                  ? `LIVE TOP CAM · ${selectedDevice.liftType.toUpperCase()} F${String(selectedDevice.currentFloor).padStart(2, '0')}`
-                  : 'LIVE TOP CAM · IDLE'
-                : activeScan
-                  ? `QWEN INPUT · ${activeScan.provider.toUpperCase()} · ${activeScan.objects.length} OBJ`
-                  : 'QWEN INPUT · EMPTY'}
+          {suspendWebGL ? (
+            <div className="flex h-56 w-56 shrink-0 items-center justify-center border-2 border-ink bg-slatefloor p-4 text-center font-mono text-[11px] text-concrete/75">
+              Overhead preview paused while 3D Spectator modal is open.
             </div>
-          </div>
+          ) : cameraDevices.length === 0 ? (
+            <div className="flex h-56 w-56 shrink-0 items-center justify-center border-2 border-ink bg-slatefloor p-4 text-center font-mono text-[11px] text-concrete/75">
+              Connect players or click <strong>Launch 4-Device Demo Fleet</strong> to feed overhead ceiling cameras.
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-start gap-3">
+              {cameraDevices.map((camDev, idx) => {
+                const isSelected = selectedDevice?.deviceId === camDev.deviceId;
+                const devScan = simulated ? simulatedScan(camDev) : latestScanByDevice.get(camDev.deviceId) ?? null;
+                const isCamScanning = scanning && scanningDeviceId === camDev.deviceId;
+                const boxObjects =
+                  devScan && (tab !== 'live_top' || (devScan.floor === camDev.currentFloor &&
+                    (!devScan.scenario_id || devScan.scenario_id === camDev.scenarioId))) ? devScan.objects : [];
+                const dimClass = cameraDevices.length >= 2 ? 'h-56 w-56' : 'h-64 w-64';
+
+                return (
+                  <div
+                    key={camDev.deviceId}
+                    onClick={() => {
+                      onSelectDevice(camDev.deviceId);
+                      if (devScan) setSelectedScanId(devScan.id);
+                    }}
+                    className={`relative shrink-0 cursor-pointer overflow-hidden border-2 bg-slatefloor ${dimClass} ${
+                      isSelected ? 'border-signal ring-2 ring-signal/60' : 'border-ink hover:border-signal/70'
+                    }`}
+                    title={`Click to inspect ${camDev.deviceName}`}
+                  >
+                    <Canvas
+                      dpr={1}
+                      gl={{
+                        antialias: true,
+                        preserveDrawingBuffer: true,
+                        powerPreference: 'high-performance',
+                        stencil: false,
+                      }}
+                      camera={{ fov: 52, near: 0.1, far: 40, position: [0, 3.8, 1.3] }}
+                    >
+                      <ElevatorWorld
+                        liftType={camDev.liftType}
+                        cameraMode="overhead_tof"
+                        phase={camDev.phase}
+                        currentFloor={camDev.currentFloor}
+                        doorOpenProgress={camDev.doorOpenProgress}
+                        preArrivalSec={camDev.preArrivalSec}
+                        guidanceEnabled={camDev.guidanceEnabled}
+                        lobbyStatus={camDev.lobbyStatus}
+                        hallRequestSelected={null}
+                        pressedFloors={[camDev.targetFloor]}
+                        playerPersona={camDev.playerPersona}
+                        playerXcm={camDev.playerXcm}
+                        playerYcm={camDev.playerYcm}
+                        playerYawRad={camDev.playerYawRad}
+                        riders={camDev.riders}
+                        shiftAssignments={camDev.shiftAssignments}
+                        incomingSpot={camDev.incomingSpot}
+                        clearCorridorPoly={camDev.clearCorridorPoly}
+                        exitCorridorPoly={camDev.exitCorridorPoly}
+                        externalLobbyState={camDev.externalLobbyState}
+                        cabinShaftYOffsetM={camDev.cabinShaftYOffsetM ?? 0}
+                        transomCarFloor={camDev.transomCarFloor ?? camDev.currentFloor}
+                        playerInCabin={camDev.playerInCabin}
+                        forceShowPlayerAvatar
+                      />
+                      <OverheadCameraRig
+                        deviceId={camDev.deviceId}
+                        liftType={camDev.liftType}
+                        captureMapRef={captureMapRef}
+                      />
+                    </Canvas>
+                    {tab === 'live_top' && (
+                      <MultiBoxOverlay
+                        simulated={simulated} objects={boxObjects}
+                        hoveredIdx={isSelected ? hoveredObjIdx : null}
+                      />
+                    )}
+
+                    {/* Layer frozen Qwen input frame + BBoxes over the live canvas (keeping canvas mounted!) */}
+                    {tab === 'input_frame' && (
+                      <div className="absolute inset-0 z-10 bg-slatefloor">
+                        {devScan ? (
+                          <>
+                            <img
+                              src={devScan.image_data_url}
+                              alt={`Exact overhead frame sent to Qwen3-VL for ${camDev.deviceName}`}
+                              className="h-full w-full bg-slatefloor object-contain"
+                            />
+                            <MultiBoxOverlay
+                              objects={devScan.objects}
+                              hoveredIdx={isSelected ? hoveredObjIdx : null}
+                            />
+                          </>
+                        ) : (
+                          <div className="flex h-full items-center justify-center p-3 text-center font-mono text-[10px] text-concrete/75">
+                            No scan yet for {camDev.deviceName}.
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Top-left camera label */}
+                    <div className="pointer-events-none absolute left-1 top-1 z-20 max-w-[82%] truncate border border-black bg-slatefloor/90 px-1.5 py-0.5 font-mono text-[9px] font-bold text-signal">
+                      CAM {idx + 1} · {camDev.deviceName} · F{String(camDev.currentFloor).padStart(2, '0')}
+                    </div>
+
+                    {!simulated && <button
+                      type="button"
+                      disabled={scanning || !backendHealth.online}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectDevice(camDev.deviceId);
+                        void runCabinScan(camDev);
+                      }}
+                      className="swiss-btn absolute bottom-1 right-1 z-20 flex items-center gap-1 bg-signal px-1.5 py-0.5 font-mono text-[9px] font-bold text-ink disabled:opacity-40"
+                      title={`Scan ${camDev.deviceName} overhead camera`}
+                    >
+                      {isCamScanning ? (
+                        <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                      ) : (
+                        <Camera className="h-2.5 w-2.5" />
+                      )}
+                      {isCamScanning ? '…' : 'Scan'}
+                    </button>}
+
+                    {/* Bottom-left scan status pill */}
+                    {devScan && (
+                      <div className="pointer-events-none absolute bottom-1 left-1 z-20 border border-black bg-black/80 px-1 py-0.5 font-mono text-[8px] font-bold text-emerald-300">
+                        {devScan.objects.length} OBJ · {devScan.provider.toUpperCase()}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
           {/* Right: Structured Multi-Object Detection Table + Summary + Raw JSON */}
           <div className="max-h-64 min-w-[225px] flex-1 space-y-2 overflow-auto">

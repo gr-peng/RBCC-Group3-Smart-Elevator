@@ -12,7 +12,9 @@ Double-click `Start-iPhone-VR.cmd` to open the [operator dashboard](http://127.0
 
 ## Watch on the PC
 
-Keep the dashboard visible. On a VR connection the right panel follows the headset. The overhead camera and the simulated detection list use the current game positions, including the player inside the cabin. Doorway status is estimated from the same positions. The labels and boxes are simulated, with no model inference.
+Keep the dashboard visible. Click either overhead camera to select the player shown on the right. Both cameras and the simulated detection list use current game positions, including the player inside the cabin. Doorway status is estimated from the same positions. The labels and boxes are simulated, with no model inference.
+
+To control the demo from another trusted device on the same Wi-Fi, click **LAN Admin** on the PC and scan its QR code or copy the private link. The link expires when the server restarts. **Join QR** opens the VR player instead.
 
 Local Qwen stays off by default. The model files remain in `.vr-local/qwen`. To opt in on a future launch, set `SM_QWEN=1` in the launch environment before starting the server.
 
