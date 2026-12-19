@@ -2,9 +2,11 @@ import { VisionPanel } from '../ui/VisionPanel';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { createXRStore, XR } from '@react-three/xr';
-import { Compass, Crosshair, LogOut, Sliders } from 'lucide-react';
+import { Compass, Crosshair, LogOut, Sliders, Volume2, VolumeX } from 'lucide-react';
 import { useGameStore } from '../store/useGameStore';
 import { getScenarioDefinition } from '../engine/scenarioGenerator';
+import { soundEngine } from '../engine/soundEngine';
+import { useElevatorAudio } from '../engine/useElevatorAudio';
 import { ElevatorWorld } from '../scene/ElevatorWorld';
 import { CameraRig } from '../scene/CameraRig';
 import {
@@ -44,9 +46,13 @@ export const VrGamePage: React.FC = () => {
   const [optics, setOptics] = useState<VrOpticsConfig>(loadSavedOptics);
   // Collapsed by default so the stereo goggles view stays completely unobstructed!
   const [showStereoHud, setShowStereoHud] = useState(false);
+  const [muted, setMuted] = useState(soundEngine.muted);
   const [gaze, setGaze] = useState<GazeState>({ targetLabel: null, progress: 0 });
   const touchMoveRef = useRef({ x: 0, y: 0 });
   const xrStore = useMemo(() => createXRStore(), []);
+  useElevatorAudio();
+
+  useEffect(() => soundEngine.subscribe(setMuted), []);
 
   const syncMode =
     launchedMode === 'webxr'
@@ -131,6 +137,7 @@ export const VrGamePage: React.FC = () => {
   }, []);
 
   const handleLaunch = (mode: VrLaunchMode, gyroGranted: boolean) => {
+    soundEngine.unlock();
     setCameraMode('first_person');
     // Enable gyro automatically in BOTH Stereo VR & Handheld Magic Window when permitted
     setGyroEnabled(gyroGranted);
@@ -365,6 +372,20 @@ export const VrGamePage: React.FC = () => {
             )}
             {showStereoHud && (
               <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.muted = !muted;
+                  }}
+                  aria-pressed={muted}
+                  className={`sm-btn flex items-center gap-1 border border-ink px-2 py-1 font-mono text-[10px] font-bold ${
+                    muted ? 'bg-slatefloor text-concrete/80' : 'bg-concrete/95 text-ink'
+                  }`}
+                  title={muted ? 'Unmute elevator sound' : 'Mute elevator sound'}
+                >
+                  {muted ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
+                  {muted ? 'SFX OFF' : 'SFX ON'}
+                </button>
                 <button
                   type="button"
                   onClick={() => setRecenterNonce((n) => n + 1)}

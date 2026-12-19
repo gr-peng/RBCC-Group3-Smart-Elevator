@@ -2,7 +2,7 @@ import { useVision } from '../services/backend/notebook';
 import { MissionMenu } from './MissionMenu';
 import { VisionPanel } from './VisionPanel';
 import { useNetworkStore } from '../store/useNetworkStore';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Accessibility,
   ArrowDown,
@@ -14,6 +14,8 @@ import {
   ScanLine,
   SlidersHorizontal,
   User,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {
   deriveNextAction,
@@ -21,6 +23,7 @@ import {
   useGameStore,
 } from '../store/useGameStore';
 import { getScenarioDefinition } from '../engine/scenarioGenerator';
+import { soundEngine } from '../engine/soundEngine';
 import type { HallRequestType } from '../types/contract';
 import type { CameraMode } from '../types/fleet';
 import { SettingsSheet } from './SettingsSheet';
@@ -349,6 +352,20 @@ const BottomActionPill: React.FC = () => {
  */
 export const DesktopHUD: React.FC = () => {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [muted, setMuted] = useState(soundEngine.muted);
+
+  useEffect(() => soundEngine.subscribe(setMuted), []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyM' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      soundEngine.muted = !soundEngine.muted;
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const currentFloor = useGameStore((s) => s.currentFloor);
   const phase = useGameStore((s) => s.phase);
@@ -460,6 +477,21 @@ export const DesktopHUD: React.FC = () => {
                 className={`h-2 w-2 rounded-full border border-ink ${guidanceEnabled ? 'bg-ink' : 'bg-transparent'}`}
               />
               <span>Guidance: {guidanceEnabled ? 'ON' : 'OFF'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.muted = !muted;
+              }}
+              aria-label={muted ? 'Unmute elevator sound' : 'Mute elevator sound'}
+              aria-pressed={muted}
+              title={muted ? 'Unmute elevator sound (M)' : 'Mute elevator sound (M)'}
+              className={`sm-btn flex h-10 w-10 items-center justify-center border border-ink hover:bg-white ${
+                muted ? 'bg-slatefloor text-concrete/75 hover:bg-slatefloor/90' : 'bg-concrete/95 text-ink'
+              }`}
+            >
+              {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
             </button>
 
             <button

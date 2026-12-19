@@ -8,10 +8,12 @@ import { DesktopHUD } from '../ui/DesktopHUD';
 import { DebriefModal } from '../ui/DebriefModal';
 import { SpotConfirmFlash } from '../ui/SpotConfirmFlash';
 import { usePlayerFleetSync } from '../services/sync/usePlayerFleetSync';
+import { useElevatorAudio } from '../engine/useElevatorAudio';
 
 export const DesktopGamePage: React.FC = () => {
   const navigate = useNavigate();
   const { adminWatching, publishPreview } = usePlayerFleetSync('desktop-3d');
+  useElevatorAudio();
 
   // Discreet Backdoor Operator Shortcut: Shift+Alt+A
   useEffect(() => {

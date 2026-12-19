@@ -131,6 +131,8 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({ onClose }) => {
     setMuted(!muted);
   };
 
+  useEffect(() => soundEngine.subscribe(setMuted), []);
+
   const backendLabel =
     connectionStatus === 'live_sim' ? 'FastAPI · sim' : connectionStatus === 'connecting' ? 'Probing…' : 'Local engine';
 
