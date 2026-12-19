@@ -123,7 +123,7 @@ class Triage(Strict):
 
 
 class CabinDetect(Strict):
-    image_png_base64: str = Field(min_length=32, max_length=600000)
+    image_png_base64: str = Field(min_length=32, max_length=1500000)
     lift_type: Lift = "standard"
     device_id: str | None = Field(default=None, max_length=64)
     scenario_id: str | None = Field(default=None, max_length=64)

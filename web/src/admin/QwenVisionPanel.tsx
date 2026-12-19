@@ -51,61 +51,341 @@ function renderTestPropBase64(kind: TestPropKind): string {
   ctx.fillRect(0, 0, 256, 256);
 
   if (kind === 'model') {
-    ctx.fillStyle = '#e5dcc5';
-    ctx.strokeStyle = '#1f2937';
-    ctx.lineWidth = 4;
-    ctx.fillRect(36, 160, 184, 52);
-    ctx.strokeRect(36, 160, 184, 52);
-    ctx.fillStyle = '#f59e0b';
-    ctx.fillRect(56, 68, 46, 92);
-    ctx.strokeRect(56, 68, 46, 92);
+    // Ground shadow
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.12)';
+    ctx.beginPath();
+    ctx.ellipse(128, 214, 96, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Dark-wood architectural display baseplate with front bevel
+    ctx.fillStyle = '#7c4a21';
+    ctx.strokeStyle = '#3b210d';
+    ctx.lineWidth = 3;
+    ctx.fillRect(28, 174, 200, 36);
+    ctx.strokeRect(28, 174, 200, 36);
+
+    ctx.fillStyle = '#d6c3a5';
+    ctx.fillRect(28, 166, 200, 12);
+    ctx.strokeRect(28, 166, 200, 12);
+
+    // Subtle brass plaque / label strip on front of base
+    ctx.fillStyle = '#fef3c7';
+    ctx.fillRect(58, 184, 140, 17);
+    ctx.strokeStyle = '#92400e';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(58, 184, 140, 17);
+    ctx.fillStyle = '#451a03';
+    ctx.font = 'bold 8.5px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('ARCHITECTURAL SCALE MODEL', 128, 193);
+
+    // Tall modern miniature skyscraper (left)
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 2.5;
+    ctx.fillRect(54, 72, 42, 96);
+    ctx.strokeRect(54, 72, 42, 96);
+    // Side shaded face
     ctx.fillStyle = '#cbd5e1';
-    ctx.fillRect(114, 96, 44, 64);
-    ctx.strokeRect(114, 96, 44, 64);
-    ctx.fillStyle = '#fef08a';
-    ctx.fillRect(166, 120, 38, 40);
-    ctx.strokeRect(166, 120, 38, 40);
-  } else if (kind === 'stroller') {
-    ctx.strokeStyle = '#1f2937';
-    ctx.lineWidth = 8;
+    ctx.fillRect(96, 78, 12, 90);
+    ctx.strokeRect(96, 78, 12, 90);
+    // Window grid on tower
+    ctx.fillStyle = '#60a5fa';
+    for (let row = 0; row < 7; row++) {
+      for (let col = 0; col < 3; col++) {
+        ctx.fillRect(60 + col * 11, 80 + row * 12, 7, 7);
+      }
+    }
+    // Roof spire
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(64, 70);
-    ctx.lineTo(106, 160);
-    ctx.lineTo(188, 160);
+    ctx.moveTo(75, 72);
+    ctx.lineTo(75, 58);
     ctx.stroke();
-    ctx.fillStyle = '#0ea5e9';
+
+    // Mid-rise stepped tower (center)
+    ctx.fillStyle = '#f1f5f9';
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 2.5;
+    ctx.fillRect(116, 102, 40, 66);
+    ctx.strokeRect(116, 102, 40, 66);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(124, 88, 24, 14);
+    ctx.strokeRect(124, 88, 24, 14);
+    ctx.fillStyle = '#38bdf8';
+    for (let row = 0; row < 4; row++) {
+      ctx.fillRect(122, 110 + row * 13, 28, 6);
+    }
+
+    // Pitched-roof pavilion (right)
+    ctx.fillStyle = '#fef3c7';
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 2.5;
+    ctx.fillRect(164, 134, 38, 34);
+    ctx.strokeRect(164, 134, 38, 34);
+    ctx.fillStyle = '#f97316';
     ctx.beginPath();
-    ctx.moveTo(96, 98);
-    ctx.lineTo(180, 98);
-    ctx.lineTo(170, 156);
-    ctx.lineTo(106, 156);
+    ctx.moveTo(158, 134);
+    ctx.lineTo(183, 112);
+    ctx.lineTo(208, 134);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#111827';
-    ctx.beginPath();
-    ctx.arc(106, 182, 20, 0, Math.PI * 2);
-    ctx.arc(182, 182, 20, 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    ctx.fillStyle = '#f43f5e';
-    ctx.strokeStyle = '#1f2937';
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(178, 150, 10, 18);
+
+    // Two miniature green model trees
+    const drawTree = (tx: number, ty: number, r: number) => {
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(tx - 2, ty + r - 2, 4, 12);
+      ctx.fillStyle = '#16a34a';
+      ctx.strokeStyle = '#14532d';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(tx, ty, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    };
+    drawTree(42, 148, 9);
+    drawTree(211, 148, 8);
+
+    // Translucent acrylic/glass protective display case over the model
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.22)';
+    ctx.strokeStyle = '#0284c7';
+    ctx.lineWidth = 2.5;
+    ctx.fillRect(30, 42, 196, 132);
+    ctx.strokeRect(30, 42, 196, 132);
+    // Diagonal glass reflection streaks
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
     ctx.lineWidth = 5;
-    ctx.fillRect(52, 86, 152, 22);
-    ctx.strokeRect(52, 86, 152, 22);
-    ctx.fillRect(52, 146, 152, 22);
-    ctx.strokeRect(52, 146, 152, 22);
     ctx.beginPath();
-    ctx.moveTo(52, 48);
-    ctx.lineTo(52, 188);
-    ctx.moveTo(204, 86);
-    ctx.lineTo(204, 188);
+    ctx.moveTo(48, 160);
+    ctx.lineTo(96, 52);
+    ctx.moveTo(148, 164);
+    ctx.lineTo(188, 56);
     ctx.stroke();
-    ctx.fillStyle = '#111827';
+    // Subtle fragile corner badge
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(166, 48, 52, 16);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 9px monospace';
+    ctx.fillText('FRAGILE', 192, 56);
+  } else if (kind === 'stroller') {
+    // Ground shadow
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.12)';
     ctx.beginPath();
-    ctx.arc(72, 198, 14, 0, Math.PI * 2);
-    ctx.arc(184, 198, 14, 0, Math.PI * 2);
+    ctx.ellipse(132, 214, 78, 11, 0, 0, Math.PI * 2);
     ctx.fill();
+
+    // Under-seat storage basket
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(92, 158);
+    ctx.lineTo(166, 158);
+    ctx.lineTo(158, 178);
+    ctx.lineTo(98, 178);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Tubular aluminum chassis frame & push handlebar
+    ctx.strokeStyle = '#334155';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    // Handlebar down to rear wheel hub
+    ctx.moveTo(52, 62);
+    ctx.lineTo(74, 62);
+    ctx.lineTo(116, 164);
+    ctx.lineTo(82, 190);
+    // Front strut to front swivel wheel
+    ctx.moveTo(116, 164);
+    ctx.lineTo(176, 162);
+    ctx.lineTo(190, 192);
+    // Support arm to seat
+    ctx.moveTo(90, 108);
+    ctx.lineTo(178, 134);
+    ctx.stroke();
+
+    // Ergonomic dark rubber grip on push handle
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(46, 62);
+    ctx.lineTo(68, 62);
+    ctx.stroke();
+
+    // Reclined padded baby seat body
+    ctx.fillStyle = '#0284c7';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(94, 108);
+    ctx.lineTo(126, 146);
+    ctx.lineTo(182, 142);
+    ctx.lineTo(190, 160);
+    ctx.lineTo(116, 164);
+    ctx.lineTo(84, 114);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Cushion trim
+    ctx.fillStyle = '#bae6fd';
+    ctx.beginPath();
+    ctx.moveTo(100, 116);
+    ctx.lineTo(128, 146);
+    ctx.lineTo(172, 144);
+    ctx.lineTo(172, 152);
+    ctx.lineTo(122, 154);
+    ctx.lineTo(94, 122);
+    ctx.closePath();
+    ctx.fill();
+
+    // Curved folding sun canopy hood
+    ctx.fillStyle = '#0369a1';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.arc(128, 108, 48, Math.PI * 1.02, Math.PI * 1.78, false);
+    ctx.lineTo(132, 108);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Canopy rib lines
+    ctx.strokeStyle = '#7dd3fc';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(132, 108);
+    ctx.lineTo(104, 68);
+    ctx.moveTo(132, 108);
+    ctx.lineTo(138, 61);
+    ctx.stroke();
+
+    // Front safety bumper bar
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(168, 138);
+    ctx.lineTo(182, 124);
+    ctx.stroke();
+
+    // Spoked wheels (larger rear + smaller front swivel)
+    const drawWheel = (wx: number, wy: number, r: number) => {
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(wx, wy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.arc(wx, wy, r * 0.56, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 4;
+        ctx.beginPath();
+        ctx.moveTo(wx - Math.cos(a) * r * 0.52, wy - Math.sin(a) * r * 0.52);
+        ctx.lineTo(wx + Math.cos(a) * r * 0.52, wy + Math.sin(a) * r * 0.52);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(wx, wy, r * 0.18, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    drawWheel(82, 190, 24);
+    drawWheel(190, 193, 18);
+  } else {
+    // Ground shadow
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.12)';
+    ctx.beginPath();
+    ctx.ellipse(134, 214, 82, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Vertical corner posts
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(64, 64);
+    ctx.lineTo(64, 182);
+    ctx.moveTo(198, 92);
+    ctx.lineTo(198, 182);
+    // Curved tubular push handle on left
+    ctx.moveTo(64, 64);
+    ctx.quadraticCurveTo(50, 50, 36, 56);
+    ctx.stroke();
+
+    // Black handle grip
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(32, 58);
+    ctx.lineTo(48, 52);
+    ctx.stroke();
+
+    // Top tray cargo: cardboard box + wrapped parcel
+    ctx.fillStyle = '#d97706';
+    ctx.strokeStyle = '#451a03';
+    ctx.lineWidth = 2.5;
+    ctx.fillRect(82, 60, 56, 40);
+    ctx.strokeRect(82, 60, 56, 40);
+    ctx.fillStyle = '#fcd34d';
+    ctx.fillRect(104, 60, 12, 40);
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#334155';
+    ctx.fillRect(144, 70, 42, 30);
+    ctx.strokeRect(144, 70, 42, 30);
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(144, 80, 42, 8);
+
+    // Bottom tray cargo: supply bin
+    ctx.fillStyle = '#94a3b8';
+    ctx.strokeStyle = '#1e293b';
+    ctx.fillRect(92, 126, 74, 34);
+    ctx.strokeRect(92, 126, 74, 34);
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(114, 134, 30, 6);
+
+    // Two stainless steel shelf trays with raised lip
+    ctx.fillStyle = '#cbd5e1';
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 3;
+    ctx.fillRect(58, 98, 148, 18);
+    ctx.strokeRect(58, 98, 148, 18);
+    ctx.fillStyle = '#e11d48';
+    ctx.fillRect(60, 104, 144, 6);
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(58, 158, 148, 18);
+    ctx.strokeRect(58, 158, 148, 18);
+    ctx.fillStyle = '#e11d48';
+    ctx.fillRect(60, 164, 144, 6);
+
+    // Four swivel caster wheels (2 front/rear visible + offset back pair for depth)
+    const drawCaster = (cx: number, cy: number, offsetBack = false) => {
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(cx - 5, cy - 22, 10, 14);
+      ctx.fillStyle = offsetBack ? '#334155' : '#0f172a';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#94a3b8';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    drawCaster(84, 194, true);
+    drawCaster(172, 194, true);
+    drawCaster(70, 198, false);
+    drawCaster(188, 198, false);
   }
 
   return c.toDataURL('image/png').replace(/^data:image\/png;base64,/, '');
@@ -120,8 +400,9 @@ const OverheadCameraRig: React.FC<{
 
   useEffect(() => {
     const span = Math.max(spec.width_cm, spec.depth_cm) / 100;
-    camera.position.set(0, span * 1.95 + 0.85, 0.01);
-    camera.lookAt(0, 0.35, 0);
+    // Steep ceiling-CCTV angle (~68 deg top-down) so 3D people, wheelchairs & suitcases read clearly to Qwen3-VL
+    camera.position.set(0, span * 1.48 + 0.72, span * 0.62);
+    camera.lookAt(0, 0.55, -0.1);
     camera.updateProjectionMatrix();
   }, [camera, spec.width_cm, spec.depth_cm]);
 
@@ -130,7 +411,7 @@ const OverheadCameraRig: React.FC<{
       try {
         gl.render(scene, camera);
         const src = gl.domElement;
-        const size = 448;
+        const size = 384;
         const off = document.createElement('canvas');
         off.width = size;
         off.height = size;
@@ -327,8 +608,15 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
   const [testProp, setTestProp] = useState<TestPropKind>('suitcase');
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
+  const [scanNotice, setScanNotice] = useState<string | null>(null);
   const [localScan, setLocalScan] = useState<CabinScanResult | null>(null);
+  const [localDet, setLocalDet] = useState<QwenDetectionTelemetry | null>(null);
   const captureRef = useRef<(() => string | null) | null>(null);
+
+  const selectedPropPreviewUrl = useMemo(
+    () => `data:image/png;base64,${renderTestPropBase64(testProp)}`,
+    [testProp],
+  );
 
   const cabinScans = useMemo(() => {
     const map = new Map<string, CabinScanResult>();
@@ -350,6 +638,9 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
 
   const detections = useMemo(() => {
     const map = new Map<string, QwenDetectionTelemetry>();
+    if (localDet) {
+      map.set(localDet.id ?? 'local-det', localDet);
+    }
     if (selectedDevice?.qwenDetection) {
       const d = selectedDevice.qwenDetection;
       map.set(d.id ?? `dev-${selectedDevice.deviceId}`, d);
@@ -360,7 +651,7 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
     return Array.from(map.values()).sort(
       (a, b) => (b.timestamp_ms ?? 0) - (a.timestamp_ms ?? 0),
     );
-  }, [backendHealth.detections, selectedDevice]);
+  }, [backendHealth.detections, localDet, selectedDevice]);
 
   const activeDet = useMemo(() => {
     if (!detections.length) return null;
@@ -372,14 +663,30 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
   }, [detections, selectedDetId]);
 
   const runCabinScan = useCallback(async () => {
-    if (!captureRef.current || !selectedDevice || !backendHealth.online) return;
+    setScanError(null);
+    setScanNotice(null);
+    if (!backendHealth.online) {
+      setScanError('FastAPI backend is offline — start it with python3 run_colab.py start.');
+      return;
+    }
+    if (!selectedDevice) {
+      setScanError('No active device selected — connect a player or click Launch 4-Device Demo Fleet.');
+      return;
+    }
+    if (suspendWebGL) {
+      setScanError('Close the 3D Spectator modal to capture from the overhead camera.');
+      return;
+    }
+    if (!captureRef.current) {
+      setScanError('Overhead camera is still initializing — try again in a second.');
+      return;
+    }
     const pngBase64 = captureRef.current();
     if (!pngBase64) {
-      setScanError('Overhead camera frame not ready yet.');
+      setScanError('Failed to capture frame from overhead camera WebGL canvas.');
       return;
     }
     setScanning(true);
-    setScanError(null);
     try {
       const res = await fetch('/api/ai/detect-cabin', {
         method: 'POST',
@@ -392,17 +699,23 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
           floor: selectedDevice.currentFloor,
         }),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '');
+        throw new Error(`HTTP ${res.status}${errBody ? `: ${errBody.slice(0, 140)}` : ''}`);
+      }
       const json = (await res.json()) as CabinScanResult;
       setLocalScan(json);
       setSelectedScanId(json.id);
+      setScanNotice(
+        `Scanned F${json.floor} · ${json.objects.length} object(s) in ${(json.latency_ms / 1000).toFixed(1)}s (${json.provider.toUpperCase()})`,
+      );
       onScanComplete();
     } catch (e) {
       setScanError(e instanceof Error ? e.message : 'Overhead scan failed');
     } finally {
       setScanning(false);
     }
-  }, [backendHealth.online, onScanComplete, selectedDevice]);
+  }, [backendHealth.online, onScanComplete, selectedDevice, suspendWebGL]);
 
   useEffect(() => {
     if (!autoScan || !backendHealth.online || !selectedDevice || suspendWebGL) return;
@@ -412,12 +725,18 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
     return () => window.clearInterval(id);
   }, [autoScan, backendHealth.online, runCabinScan, scanning, selectedDevice, suspendWebGL]);
 
-  const runPropScan = async () => {
-    setScanning(true);
+  const runPropScan = useCallback(async (propOverride?: TestPropKind) => {
+    const kind = propOverride ?? testProp;
     setScanError(null);
+    setScanNotice(null);
+    if (!backendHealth.online) {
+      setScanError('FastAPI backend is offline — start it with python3 run_colab.py start.');
+      return;
+    }
+    setScanning(true);
     try {
-      const spec = TEST_PROPS[testProp];
-      const sprite_png_base64 = renderTestPropBase64(testProp);
+      const spec = TEST_PROPS[kind];
+      const sprite_png_base64 = renderTestPropBase64(kind);
       const res = await fetch('/api/ai/triage-object', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -428,16 +747,23 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
           sprite_png_base64,
         }),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '');
+        throw new Error(`HTTP ${res.status}${errBody ? `: ${errBody.slice(0, 140)}` : ''}`);
+      }
       const json = (await res.json()) as QwenDetectionTelemetry;
+      setLocalDet(json);
       if (json.id) setSelectedDetId(json.id);
+      setScanNotice(
+        `Scanned ${json.object_label} · +${json.extra_clearance_cm}cm in ${((json.latency_ms ?? 0) / 1000).toFixed(1)}s (${json.provider.toUpperCase()})`,
+      );
       onScanComplete();
     } catch (e) {
       setScanError(e instanceof Error ? e.message : 'Prop scan failed');
     } finally {
       setScanning(false);
     }
-  };
+  }, [backendHealth.online, onScanComplete, testProp]);
 
   const scanMatchesDevice =
     activeScan && (!selectedDevice || !activeScan.device_id || activeScan.device_id === selectedDevice.deviceId);
@@ -492,8 +818,15 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
               <select
                 aria-label="Test prop for Qwen scan"
                 value={testProp}
-                onChange={(e) => setTestProp(e.target.value as TestPropKind)}
-                className="border border-ink bg-concrete/40 px-2 py-1 font-mono text-[11px] font-bold"
+                disabled={scanning}
+                onChange={(e) => {
+                  const next = e.target.value as TestPropKind;
+                  setTestProp(next);
+                  if (backendHealth.online && !scanning) {
+                    void runPropScan(next);
+                  }
+                }}
+                className="border border-ink bg-concrete/40 px-2 py-1 font-mono text-[11px] font-bold disabled:opacity-50"
               >
                 {(Object.keys(TEST_PROPS) as TestPropKind[]).map((k) => (
                   <option key={k} value={k}>
@@ -504,7 +837,7 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
               <button
                 type="button"
                 disabled={scanning || !backendHealth.online}
-                onClick={runPropScan}
+                onClick={() => void runPropScan()}
                 className="swiss-btn flex items-center gap-1 bg-signal px-2.5 py-1 text-ink disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {scanning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
@@ -543,81 +876,100 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
           Qwen error: {scanError}
         </div>
       )}
+      {scanNotice && !scanError && (
+        <div className="mb-2 border border-emerald-700 bg-emerald-50 px-2.5 py-1 font-mono text-[10px] font-bold text-emerald-900">
+          {scanNotice}
+        </div>
+      )}
+      {!scanError && (!backendHealth.online || (tab !== 'prop_triage' && !selectedDevice)) && (
+        <div className="mb-2 border border-amber-600/60 bg-amber-50 px-2.5 py-1 font-mono text-[10px] font-bold text-amber-900">
+          {!backendHealth.online
+            ? 'FastAPI backend offline — start Colab or local backend to enable Qwen scanning.'
+            : 'No device selected — connect a player or click "Launch 4-Device Demo Fleet" to scan.'}
+        </div>
+      )}
 
       {/* TAB 1 & TAB 2: Overhead Ceiling Camera + Exact Frozen Input Frame with Multi-Object BBoxes */}
       {tab !== 'prop_triage' ? (
         <div className="flex flex-wrap items-start gap-4">
-          {/* Square 256×256 Top-Down View + BBox SVG Overlay */}
+          {/* Square 256×256 Top-Down View + BBox SVG Overlay (Canvas stays mounted across both tabs!) */}
           <div className="relative h-64 w-64 shrink-0 overflow-hidden border-2 border-ink bg-slatefloor">
-            {tab === 'live_top' ? (
-              suspendWebGL ? (
-                <div className="flex h-full items-center justify-center p-4 text-center font-mono text-[11px] text-concrete/75">
-                  Overhead preview paused while 3D Spectator modal is open.
-                </div>
-              ) : !selectedDevice ? (
-                <div className="flex h-full items-center justify-center p-4 text-center font-mono text-[11px] text-concrete/75">
-                  Connect a device or click <strong>Launch 4-Device Demo Fleet</strong> to feed the overhead ceiling camera.
-                </div>
-              ) : (
-                <>
-                  <Canvas
-                    dpr={1}
-                    gl={{
-                      antialias: true,
-                      preserveDrawingBuffer: true,
-                      powerPreference: 'high-performance',
-                      stencil: false,
-                    }}
-                    camera={{ fov: 50, near: 0.1, far: 40, position: [0, 4.0, 0.01] }}
-                  >
-                    <ElevatorWorld
-                      liftType={selectedDevice.liftType}
-                      cameraMode="overhead_tof"
-                      phase={selectedDevice.phase}
-                      currentFloor={selectedDevice.currentFloor}
-                      doorOpenProgress={selectedDevice.doorOpenProgress}
-                      preArrivalSec={selectedDevice.preArrivalSec}
-                      guidanceEnabled={selectedDevice.guidanceEnabled}
-                      lobbyStatus={selectedDevice.lobbyStatus}
-                      hallRequestSelected={null}
-                      pressedFloors={[selectedDevice.targetFloor]}
-                      playerPersona={selectedDevice.playerPersona}
-                      playerXcm={selectedDevice.playerXcm}
-                      playerYcm={selectedDevice.playerYcm}
-                      playerYawRad={selectedDevice.playerYawRad}
-                      riders={selectedDevice.riders}
-                      shiftAssignments={selectedDevice.shiftAssignments}
-                      incomingSpot={selectedDevice.incomingSpot}
-                      clearCorridorPoly={selectedDevice.clearCorridorPoly}
-                      exitCorridorPoly={selectedDevice.exitCorridorPoly}
-                      externalLobbyState={selectedDevice.externalLobbyState}
-                      cabinShaftYOffsetM={selectedDevice.cabinShaftYOffsetM ?? 0}
-                      transomCarFloor={selectedDevice.transomCarFloor ?? selectedDevice.currentFloor}
-                      playerInCabin={selectedDevice.playerInCabin}
-                      forceShowPlayerAvatar
-                    />
-                    <OverheadCameraRig liftType={selectedDevice.liftType} captureRef={captureRef} />
-                  </Canvas>
-                  <MultiBoxOverlay objects={liveOverlayObjects} hoveredIdx={hoveredObjIdx} />
-                </>
-              )
-            ) : activeScan ? (
-              <>
-                <img
-                  src={activeScan.image_data_url}
-                  alt="Exact overhead frame sent to Qwen3-VL"
-                  className="h-full w-full object-contain bg-slatefloor"
-                />
-                <MultiBoxOverlay objects={activeScan.objects} hoveredIdx={hoveredObjIdx} />
-              </>
-            ) : (
+            {suspendWebGL ? (
               <div className="flex h-full items-center justify-center p-4 text-center font-mono text-[11px] text-concrete/75">
-                No frozen Qwen input frame yet. Click <strong>Scan Top Camera with Qwen</strong>.
+                Overhead preview paused while 3D Spectator modal is open.
+              </div>
+            ) : !selectedDevice ? (
+              <div className="flex h-full items-center justify-center p-4 text-center font-mono text-[11px] text-concrete/75">
+                Connect a device or click <strong>Launch 4-Device Demo Fleet</strong> to feed the overhead ceiling camera.
+              </div>
+            ) : (
+              <>
+                <Canvas
+                  dpr={1}
+                  gl={{
+                    antialias: true,
+                    preserveDrawingBuffer: true,
+                    powerPreference: 'high-performance',
+                    stencil: false,
+                  }}
+                  camera={{ fov: 52, near: 0.1, far: 40, position: [0, 3.8, 1.3] }}
+                >
+                  <ElevatorWorld
+                    liftType={selectedDevice.liftType}
+                    cameraMode="overhead_tof"
+                    phase={selectedDevice.phase}
+                    currentFloor={selectedDevice.currentFloor}
+                    doorOpenProgress={selectedDevice.doorOpenProgress}
+                    preArrivalSec={selectedDevice.preArrivalSec}
+                    guidanceEnabled={selectedDevice.guidanceEnabled}
+                    lobbyStatus={selectedDevice.lobbyStatus}
+                    hallRequestSelected={null}
+                    pressedFloors={[selectedDevice.targetFloor]}
+                    playerPersona={selectedDevice.playerPersona}
+                    playerXcm={selectedDevice.playerXcm}
+                    playerYcm={selectedDevice.playerYcm}
+                    playerYawRad={selectedDevice.playerYawRad}
+                    riders={selectedDevice.riders}
+                    shiftAssignments={selectedDevice.shiftAssignments}
+                    incomingSpot={selectedDevice.incomingSpot}
+                    clearCorridorPoly={selectedDevice.clearCorridorPoly}
+                    exitCorridorPoly={selectedDevice.exitCorridorPoly}
+                    externalLobbyState={selectedDevice.externalLobbyState}
+                    cabinShaftYOffsetM={selectedDevice.cabinShaftYOffsetM ?? 0}
+                    transomCarFloor={selectedDevice.transomCarFloor ?? selectedDevice.currentFloor}
+                    playerInCabin={selectedDevice.playerInCabin}
+                    forceShowPlayerAvatar
+                  />
+                  <OverheadCameraRig liftType={selectedDevice.liftType} captureRef={captureRef} />
+                </Canvas>
+                {tab === 'live_top' && (
+                  <MultiBoxOverlay objects={liveOverlayObjects} hoveredIdx={hoveredObjIdx} />
+                )}
+              </>
+            )}
+
+            {/* Layer frozen Qwen input frame + BBoxes over the live canvas (keeping canvas mounted!) */}
+            {tab === 'input_frame' && (
+              <div className="absolute inset-0 z-10 bg-slatefloor">
+                {activeScan ? (
+                  <>
+                    <img
+                      src={activeScan.image_data_url}
+                      alt="Exact overhead frame sent to Qwen3-VL"
+                      className="h-full w-full bg-slatefloor object-contain"
+                    />
+                    <MultiBoxOverlay objects={activeScan.objects} hoveredIdx={hoveredObjIdx} />
+                  </>
+                ) : (
+                  <div className="flex h-full items-center justify-center p-4 text-center font-mono text-[11px] text-concrete/75">
+                    No frozen Qwen input frame yet. Click <strong>Scan Top Camera with Qwen</strong>.
+                  </div>
+                )}
               </div>
             )}
 
             {/* Corner overlay caption */}
-            <div className="pointer-events-none absolute left-1 top-1 border border-black bg-slatefloor/90 px-1.5 py-0.5 font-mono text-[9px] font-bold text-signal">
+            <div className="pointer-events-none absolute left-1 top-1 z-20 border border-black bg-slatefloor/90 px-1.5 py-0.5 font-mono text-[9px] font-bold text-signal">
               {tab === 'live_top'
                 ? selectedDevice
                   ? `LIVE TOP CAM · ${selectedDevice.liftType.toUpperCase()} F${String(selectedDevice.currentFloor).padStart(2, '0')}`
@@ -748,9 +1100,49 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
             )}
           </div>
         </div>
+      ) : scanning ? (
+        <div className="flex flex-wrap items-start gap-4">
+          <div className="relative h-48 w-48 shrink-0 overflow-hidden border-2 border-ink bg-white">
+            <img
+              src={selectedPropPreviewUrl}
+              alt={`Scanning ${TEST_PROPS[testProp].label}`}
+              className="h-full w-full object-contain opacity-80"
+            />
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-slatefloor/70 p-2 text-center font-mono text-[10px] font-bold text-signal">
+              <Loader2 className="h-5 w-5 animate-spin" />
+              <span>SCANNING {TEST_PROPS[testProp].label.toUpperCase()} WITH QWEN3-VL…</span>
+            </div>
+          </div>
+          <div className="min-w-[240px] flex-1 border border-dashed border-ink/40 bg-concrete/40 p-3 font-mono text-xs text-ink/80">
+            Sending <strong>{TEST_PROPS[testProp].label}</strong> ({TEST_PROPS[testProp].width_cm}×{TEST_PROPS[testProp].height_cm}cm) sprite to <code>/api/ai/triage-object</code> for classification and bounding box grounding…
+          </div>
+        </div>
       ) : !activeDet ? (
-        <div className="border border-dashed border-ink/40 bg-concrete/40 px-3 py-3 font-mono text-xs text-ink/75">
-          No single-prop triage detections yet. Click <strong>Scan Prop</strong> above to test a suitcase, fragile model, stroller, or cart.
+        <div className="flex flex-wrap items-start gap-4">
+          <div className="relative h-48 w-48 shrink-0 overflow-hidden border-2 border-ink bg-white">
+            <img
+              src={selectedPropPreviewUrl}
+              alt={`Preview: ${TEST_PROPS[testProp].label}`}
+              className="h-full w-full object-contain"
+            />
+            <div className="pointer-events-none absolute left-1 top-1 border border-black bg-slatefloor/90 px-1.5 py-0.5 font-mono text-[9px] font-bold text-signal">
+              PREVIEW · READY
+            </div>
+          </div>
+          <div className="min-w-[240px] flex-1 space-y-2.5 border border-dashed border-ink/40 bg-concrete/40 p-3 font-mono text-xs text-ink/75">
+            <div>
+              Selected prop: <strong>{TEST_PROPS[testProp].label}</strong> ({TEST_PROPS[testProp].width_cm}×{TEST_PROPS[testProp].height_cm}cm). Pick any prop from the dropdown to scan automatically, or click below.
+            </div>
+            <button
+              type="button"
+              disabled={!backendHealth.online}
+              onClick={() => void runPropScan()}
+              className="swiss-btn inline-flex items-center gap-1.5 bg-signal px-3 py-1.5 text-[11px] font-bold text-ink disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Scan {TEST_PROPS[testProp].label} with Qwen
+            </button>
+          </div>
         </div>
       ) : (
         <div className="flex flex-wrap items-start gap-4">
@@ -800,6 +1192,18 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
                 <strong>Guidance Cue:</strong> {activeDet.quiet_lobby_cue}
               </div>
             )}
+            <pre className="max-h-16 overflow-x-auto border border-ink/20 bg-slatefloor px-2.5 py-1 font-mono text-[10px] text-emerald-300">
+              {JSON.stringify({
+                provider: activeDet.provider,
+                item: activeDet.item,
+                object_label: activeDet.object_label,
+                bbox_2d: activeDet.bbox_2d,
+                bbox_source: activeDet.bbox_source,
+                confidence: activeDet.confidence,
+                extra_clearance_cm: activeDet.extra_clearance_cm,
+                latency_ms: activeDet.latency_ms,
+              })}
+            </pre>
             {detections.length > 1 && (
               <div className="flex flex-wrap items-center gap-1 pt-0.5 font-mono text-[10px]">
                 <span className="mr-1 font-bold text-ink/60">RECENT:</span>
