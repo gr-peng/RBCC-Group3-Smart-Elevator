@@ -1,6 +1,7 @@
 """One authoritative ride. Wall time is supplied by the WS hub for deterministic replay."""
 import math
 from milestones import bypass
+from interactive_rides import InteractiveRide, RIDES
 import time
 from config import LIFTS, body
 from schemas import Control, Hall, Rider, Scenario, Solve
@@ -37,6 +38,7 @@ class Game:
         self.round = None
         self.showcase = self.demo = False
         self.mission = None
+        self.interactive = None
         self.decisions = []
         self.external_lobby = "idle"
         self.pickup_extra = 0
@@ -91,6 +93,11 @@ class Game:
             self.distance, self.log, self.serial = 0., [], 0
             self.yaw = self.pitch = 0
             self.walk = None
+            self.interactive = None
+            if self.mission in RIDES:
+                self.plan, self.moves, self.queue, self.exiting = None, {}, [], []
+                self.interactive = InteractiveRide(self)
+                return
             if spec.get("spawn"):
                 x, y = spec["spawn"]
                 self.people["player"] = Rider(id="player", x_cm=x, y_cm=y)
@@ -107,6 +114,8 @@ class Game:
             return
         if not self.round:
             return
+        if self.interactive:
+            return self.interactive.handle(event)
         self.yaw, self.pitch = event.yaw_rad, event.pitch_rad
         if not event.in_cabin:
             return
@@ -304,6 +313,8 @@ class Game:
             self.start_task()
 
     def advance(self, dt):
+        if self.interactive:
+            return self.interactive.advance(dt)
         if self.phase in ("idle","arrived","select_floor","incompatible"):
             return
         if self.phase in ("travel","wait_next","pre_arrival"):
@@ -436,4 +447,6 @@ class Game:
                         rider["action"] = "idle"
             if self.queue and self.queue[0] != "player" and (not self.walk or self.exiting):
                 f["riders"].append(self.approaching().wire("wait"))
+        if self.interactive:
+            self.interactive.update_frame(f)
         return f

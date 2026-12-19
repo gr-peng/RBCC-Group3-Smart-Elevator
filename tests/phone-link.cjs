@@ -13,7 +13,8 @@ async function run(){
  assert.match(room,/^[a-f0-9]{32}$/);
  // The short-lived CA is independently validated by Python. No trust store modifications.
  await phone.addInitScript(()=>{Object.defineProperty(DeviceOrientationEvent,'requestPermission',{configurable:true,value:async()=>{window.motionRequested=true;return 'granted'}})});
- await phone.goto(conf.secure+'&pad='+room);
+ assert.ok((await phone.request.get(conf.secure)).ok());
+ await phone.goto(new URL(conf.game.replace('mission=s1','mission=clear')+'#pad='+room,conf.secure).href);
  await desktop.getByText('Phone linked').waitFor({timeout:20000});
  await phone.locator('[data-stick-status]').waitFor({timeout:18000});
  await desktop.keyboard.press('Enter');

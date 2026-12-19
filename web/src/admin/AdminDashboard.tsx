@@ -26,6 +26,7 @@ import type { AdminCommandAction, FleetDeviceRecord } from '../types/fleet';
 import { DeviceCard } from './DeviceCard';
 import { FleetControlsDrawer } from './FleetControlsDrawer';
 import { SpectatorModal } from './SpectatorModal';
+import { QRCodeSVG } from 'qrcode.react';
 import { QrJoinModal } from './QrJoinModal';
 import { FleetSimulator } from './FleetSimulator';
 import { QwenVisionPanel } from './QwenVisionPanel';
@@ -34,6 +35,15 @@ export const AdminDashboard: React.FC = () => {
   const relayRef = useRef<LocalRelayAdapter | null>(null);
   const simRef = useRef<FleetSimulator | null>(null);
   const [showQr, setShowQr] = useState(false);
+  const [phoneLink, setPhoneLink] = useState<string>();
+  const [adminQr, setAdminQr] = useState(() => new URLSearchParams(location.search).get('lan') === '1');
+  const [copyStatus, setCopyStatus] = useState('Copy admin link');
+  const adminLink = phoneLink && phoneLink + '#admin';
+  useEffect(() => {
+    if (!['localhost', '127.0.0.1'].includes(location.hostname)) return;
+    fetch('/connect-info').then(r => r.ok ? r.json() : null)
+      .then(info => setPhoneLink(info?.secure)).catch(() => {});
+  }, []);
   const [milestoneFilter, setMilestoneFilter] = useState<'ALL' | 'S1' | 'S2.1' | 'S2.2' | 'S3'>('ALL');
   const [scenarioFilter, setScenarioFilter] = useState<'ALL' | ScenarioId>('ALL');
   const [backendHealth, setBackendHealth] = useState<BackendHealthSnapshot>({
@@ -134,6 +144,14 @@ export const AdminDashboard: React.FC = () => {
       ),
     [devicesMap, directBackendRecords],
   );
+
+  const headset = deviceList.find(d => d.telemetry.mode === 'mobile-vr-stereo' || d.telemetry.mode === 'mobile-webxr')?.telemetry.deviceId;
+  useEffect(() => {
+    if (headset) {
+      setSelectedDeviceId(headset);
+      setShowQr(false);
+    }
+  }, [headset, setSelectedDeviceId]);
 
   const selectedRecord = selectedDeviceId
     ? deviceList.find((d) => d.telemetry.deviceId === selectedDeviceId) ?? deviceList[0] ?? null
@@ -354,6 +372,10 @@ export const AdminDashboard: React.FC = () => {
             <QrCode className="h-3.5 w-3.5" />
             Join QR
           </button>
+          {adminLink && <button className="swiss-btn flex items-center gap-1 bg-signal px-2.5 py-1 text-ink"
+            onClick={() => { setAdminQr(true); setCopyStatus('Copy admin link'); }}>
+            <QrCode className="h-3.5 w-3.5" /> LAN Admin
+          </button>}
           <button
             onClick={exportFleetJson}
             className="swiss-btn flex items-center gap-1 bg-white px-2.5 py-1 text-ink"
@@ -454,9 +476,9 @@ export const AdminDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* 14-SCENARIO COVERAGE & QUICK-FILTER STRIP */}
+      {/* 16-SCENARIO COVERAGE & QUICK-FILTER STRIP */}
       <div className="flex items-center gap-1.5 overflow-x-auto border-b border-ink/30 bg-concrete/70 px-4 py-1.5 font-mono text-[10px]">
-        <span className="shrink-0 font-bold text-ink/70">14 SCENARIOS:</span>
+        <span className="shrink-0 font-bold text-ink/70">16 SCENARIOS:</span>
         {SCENARIO_CATALOG.map((s) => {
           const count = scenarioCounts[s.id] ?? 0;
           const active = scenarioFilter === s.id;
@@ -483,6 +505,7 @@ export const AdminDashboard: React.FC = () => {
       {/* QWEN3-VL VISION & BOUNDING BOX MONITOR */}
       <QwenVisionPanel
         backendHealth={backendHealth}
+        phoneLink={phoneLink}
         selectedDevice={selectedRecord?.telemetry ?? null}
         suspendWebGL={Boolean(spectatingRecord)}
         onScanComplete={() => void refreshBackendStatus()}
@@ -618,7 +641,29 @@ export const AdminDashboard: React.FC = () => {
         />
       )}
 
-      {showQr && <QrJoinModal onClose={() => setShowQr(false)} backendOnline={backendHealth.online} />}
+      {adminQr && adminLink && <div className="fixed inset-0 z-[110] grid place-items-center bg-black/70">
+        <section role="dialog" aria-label="LAN Admin" className="max-h-[95vh] w-[min(94vw,400px)] space-y-3 overflow-auto border-2 border-ink bg-white p-5 text-center text-ink">
+          <h2 className="font-bold">Open admin on another device</h2>
+          <QRCodeSVG className="mx-auto" value={adminLink} size={260} marginSize={4}/>
+          <p className="text-sm">Use the same Wi-Fi. This private link grants control until the server restarts.</p>
+          <input aria-label="Private admin link" readOnly value={adminLink} onFocus={e => e.currentTarget.select()} className="w-full border p-2 text-sm" />
+          <div className="flex justify-center gap-2">
+            <button className="swiss-btn bg-signal p-2" onClick={async () => {
+              try { await navigator.clipboard.writeText(adminLink); setCopyStatus('Copied'); }
+              catch { setCopyStatus('Select link above'); }
+            }}>{copyStatus}</button>
+            <button className="swiss-btn p-2" onClick={() => setAdminQr(false)}>Close</button>
+          </div>
+        </section>
+      </div>}
+      {showQr && phoneLink && <div className="fixed inset-0 z-[110] grid place-items-center bg-black/70">
+        <section className="space-y-3 border-2 border-ink bg-white p-5 text-center text-ink">
+          <h2 className="font-bold">Join VR · Head tracking</h2>
+          <QRCodeSVG value={phoneLink} size={260} marginSize={4}/>
+          <button className="swiss-btn bg-signal p-2" onClick={() => setShowQr(false)}>Close</button>
+        </section>
+      </div>}
+      {showQr && !phoneLink && <QrJoinModal onClose={() => setShowQr(false)} backendOnline={backendHealth.online} />}
     </div>
   );
 };

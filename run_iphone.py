@@ -22,7 +22,7 @@ import qrcode
 
 ROOT = Path(__file__).resolve().parent
 DIR = ROOT / '.vr-local'
-LOCAL = 'http://127.0.0.1:5173/connect'
+LOCAL = 'http://127.0.0.1:5173/admin'
 http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 def reachable(url):
@@ -103,6 +103,18 @@ def main():
     for file in [DIR/'gateway.cjs', ROOT/'web/dist/index.html']:
         if not file.exists():
             raise RuntimeError(f'Build web first: missing {file}')
+    model_dir = DIR / 'qwen'
+    weights = model_dir / 'model.safetensors'
+    if os.getenv('SM_QWEN', '0') == '1' and weights.is_file():
+        if weights.stat().st_size != 4255140312:
+            raise RuntimeError('Incomplete Qwen3-VL-2B weights. Finish the model download first.')
+        with weights.open('rb') as file:
+            digest = hashlib.file_digest(file, 'sha256').hexdigest()
+        if digest != '7de1838c87a5349b016c26a1c3f7d2bc400a3d485f95ef39a7059ffd734977a0':
+            raise RuntimeError('Qwen3-VL-2B weight verification failed.')
+        os.environ['SM_QWEN_DIR'] = str(model_dir)
+        os.environ['HF_HUB_OFFLINE'] = '1'
+        os.environ['TOKENIZERS_PARALLELISM'] = 'false'
     ca=tls(ip)
     with socket.socket() as s:
         s.bind(('127.0.0.1',0))

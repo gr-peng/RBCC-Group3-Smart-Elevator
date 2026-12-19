@@ -7,7 +7,7 @@ export const cmToThree = (x:number,y:number,w=160,d=140): [number,number,number]
   [(x-w/2)/100,0,(d/2-y)/100];
 export const threeToCm = (x:number,z:number,w=160,d=140): XY =>
   [x*100+w/2,d/2-z*100];
-export type Mission = "vienna_door_hog" | "s1_no_intervention" | "truly_full_wait_next" |
+export type Mission = "vienna_door_hog" | "step_out_back" | "fragile_delivery" | "s1_no_intervention" | "truly_full_wait_next" |
   "skip_full_onboard" | "skip_empty_lobby" | "jev_adaptive_75";
 export type Decision = {
   floor: number; kind: "skip_full" | "skip_empty_lobby" | "jev_skip" | "jev_stop";
@@ -30,6 +30,7 @@ export interface ControlConfig {
   compliance_rate?:number; lift_type?:LiftType; seed?:number; scenario_id?:number;
 }
 export interface PlayerState {
+  ride_step?:number; ride_event?:"walk"|"confirm"|"bump";
   event:"player_state"; in_cabin:boolean; x_cm:number; y_cm:number; yaw_rad?:number;
   pitch_rad?:number; persona?:Persona; pressed_floor?:number;
 }
@@ -41,6 +42,7 @@ export interface Rider {
 }
 export type LanePlan = { lane_cm: number; player_cm: number; move_cm: number; status: "CLEAR"|"SHIFTING"|"FULL" };
 export interface GuidanceFrame {
+  ride_task?:{index:number; seconds:number; turns:number; bumps:number; delay:number; score:number};
   mission?: Mission; decisions?: Decision[];
   external_lobby?: "idle" | "waiting" | "departed_cancelled";
   intervention_mode?: "reallocate" | "standby_no_intervention";

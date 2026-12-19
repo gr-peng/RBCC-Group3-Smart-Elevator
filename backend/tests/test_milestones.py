@@ -214,6 +214,21 @@ class Milestones(unittest.TestCase):
             self.assertEqual(hist[0]["id"], d2["id"])
             self.assertEqual(hist[1]["id"], d1["id"])
 
+    def test_compact_gpu_box_rows(self):
+        from ai.llm_service import CabinDetectionResult
+        scan = CabinDetectionResult.model_validate_json(
+            '{"objects":[["person",110,120,350,450,0.92]],"doorway_clear":false}')
+        self.assertEqual(scan.objects[0].bbox_2d, [110,120,350,450])
+        self.assertEqual(scan.objects[0].category, 'person')
+        self.assertEqual(scan.objects[0].confidence, .92)
+        self.assertFalse(scan.doorway_clear)
+        flat = CabinDetectionResult.model_validate_json(
+            '{"objects":[{"category":"person","x1":150,"y1":150,"x2":300,"y2":300,"confidence":0.95}]}')
+        self.assertEqual(flat.objects[0].bbox_2d, [150,150,300,300])
+        self.assertEqual(flat.objects[0].label, "person")
+        with self.assertRaises(ValueError):
+            CabinDetectionResult.model_validate_json('{"objects":[["person",2]]}')
+
     def test_overhead_cabin_detection_and_history(self):
         import base64
         import io

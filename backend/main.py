@@ -2,6 +2,7 @@
 import asyncio
 import contextlib
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -27,6 +28,8 @@ from scenarios import CASES, FITS
 
 app = FastAPI(title="Space Matters / simulation", version="1.0.0")
 rooms = {}
+if os.getenv("SM_QWEN_DIR"):
+    qwen.preload()
 
 
 @app.get("/health")

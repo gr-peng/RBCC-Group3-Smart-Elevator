@@ -65,6 +65,7 @@ interface TactileKeycapProps {
   hovered: boolean;
   glowIntensity?: number;
   vrLabel: string;
+  rideAction?: 'press';
   onTrigger: () => void;
   onHoverChange: (hovered: boolean) => void;
 }
@@ -86,6 +87,7 @@ const TactileKeycap: React.FC<TactileKeycapProps> = React.memo(({
   active,
   hovered,
   vrLabel,
+  rideAction,
   onTrigger,
   onHoverChange,
 }) => {
@@ -99,6 +101,7 @@ const TactileKeycap: React.FC<TactileKeycapProps> = React.memo(({
       position={[x, y, zPos]}
       userData={{
         vrInteract: {
+          rideAction,
           label: vrLabel,
           onTrigger,
         },
@@ -295,6 +298,7 @@ export const HardwareFixtures: React.FC<HardwareFixturesProps> = React.memo(({
               hovered={isHovered}
               glowIntensity={0.72}
               vrLabel={`Floor ${f}`}
+              rideAction={f === 1 ? 'press' : undefined}
               onTrigger={() => onPressInteriorFloor(f)}
               onHoverChange={(h) => handleHover(`cop_${side}_${f}`, h)}
             />

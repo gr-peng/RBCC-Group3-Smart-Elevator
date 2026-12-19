@@ -46,6 +46,15 @@ async function run(){
   };
   await flick('a');
   await phone.locator('[data-ride-prompt]').first().waitFor({timeout:20000});
+  // The first launch boards on its own. Replay it to test manual hall controls.
+  assert.equal(sent.filter(x=>x.event==='hall_request').length,1);
+  await press('d');
+  await phone.locator('[data-ride-choice="15"]').first().waitFor({timeout:8500});
+  await press('c');
+  await flick('a');
+  await phone.locator('[data-ride-choice]').first().waitFor({state:'hidden',timeout:10000});
+  await until(()=>pose.phase==='lobby' && pose.playerXcm===105,'manual replay');
+  sent.length=0;
   for(let i=0;i<70;i++){
     await turn(0,90);
     await wait(160);
@@ -132,7 +141,7 @@ async function run(){
     await flick('a');
     await phone.locator('[data-ride-end]').first().waitFor({timeout:50000});
     assert.ok(Math.abs(pose.playerYawRad+75*Math.PI/180)<0.02,'heading changed during normal travel');
-    await phone.getByText('Flick left or right · Call lift').first().waitFor({timeout:30000});
+    await phone.locator('[data-step="-1"][data-ready="yes"]').first().waitFor({timeout:30000});
     await until(()=>pose.phase==='lobby'&&Math.abs(pose.playerYawRad)<0.02,'automatic next ride heading');
     facing-=75;
     await turn(30,90);

@@ -193,6 +193,8 @@ export class LocalRelayAdapter implements SessionSyncAdapter {
   }
 
   public publishTelemetry(telemetry: DeviceTelemetry): void {
+    // Drop stale samples instead of backing up headset traffic on a slow LAN.
+    if (this.ws && this.ws.bufferedAmount > 128 * 1024) return;
     this.sendPayload({ type: 'device_telemetry', telemetry });
   }
 

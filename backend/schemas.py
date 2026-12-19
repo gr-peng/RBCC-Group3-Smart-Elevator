@@ -62,7 +62,7 @@ class Solve(Strict):
         return self
 
 
-Mission = Literal["vienna_door_hog", "s1_no_intervention", "skip_full_onboard",
+Mission = Literal["vienna_door_hog", "step_out_back", "fragile_delivery", "s1_no_intervention", "skip_full_onboard",
                   "truly_full_wait_next", "skip_empty_lobby", "jev_adaptive_75"]
 
 
@@ -94,6 +94,8 @@ class Hall(Strict):
 
 
 class Pose(Strict):
+    ride_step: int | None = None
+    ride_event: Literal["walk", "confirm", "bump"] | None = None
     event: Literal["player_state"]
     in_cabin: bool
     x_cm: float

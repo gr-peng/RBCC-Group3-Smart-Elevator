@@ -186,6 +186,8 @@ export const FleetControlsDrawer: React.FC<FleetControlsDrawerProps> = ({
               {(
                 [
                   { id: 'vienna_door_hog' as ScenarioId, label: 'S1 · Reallocate' },
+                  { id: 'step_out_back' as ScenarioId, label: 'Step Out, Step Back' },
+                  { id: 'fragile_delivery' as ScenarioId, label: 'The Fragile Delivery' },
                   { id: 's1_no_intervention' as ScenarioId, label: 'S1 · Standby' },
                   { id: 'skip_full_onboard' as ScenarioId, label: 'S2.1 · Full Skip' },
                   { id: 'truly_full_wait_next' as ScenarioId, label: 'S2.1 · Lobby Pass-By' },

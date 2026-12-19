@@ -5,7 +5,7 @@ import { PhoneInput, RemoteInput } from './shinecon';
 describe('Phone VR ride selection', () => {
   it('starts the next ride once, including rollover', () => {
     const start = vi.fn();
-    const r = new RideSelection(13, 14, start);
+    const r = new RideSelection(15, 16, start);
     r.finish();
     r.tick(ADVANCE_MS - 1);
     r.finish();
@@ -16,7 +16,7 @@ describe('Phone VR ride selection', () => {
   });
   it('keeps short flicks as single confirmations on release and ignores drift from walking', () => {
     const action = vi.fn();
-    const r = new RideSelection(0, 14, vi.fn());
+    const r = new RideSelection(0, 16, vi.fn());
     const phone = new PhoneInput();
     phone.onSide = d => r.side(d, action);
     const input = new RemoteInput({},vi.fn());
@@ -35,12 +35,12 @@ describe('Phone VR ride selection', () => {
   it('lets a five second hold finish even in the final second of the countdown', () => {
     const action = vi.fn();
     const start = vi.fn();
-    const r = new RideSelection(0,14,start);
+    const r = new RideSelection(0,16,start);
     r.finish();
     r.tick(ADVANCE_MS-300);
     r.side(-1,action);
     expect(r.tick(HOLD_MS-1).choice).toBeNull();
-    expect(r.tick(1).choice).toBe(13);
+    expect(r.tick(1).choice).toBe(15);
     r.tick(2500);
     r.side(0,action);
     r.tick(CHOICE_MS-1);
@@ -57,7 +57,7 @@ describe('Phone VR ride selection', () => {
   it('cancels a partial hold when the page loses focus', () => {
     const action = vi.fn();
     const start = vi.fn();
-    const r = new RideSelection(1,14,start);
+    const r = new RideSelection(1,16,start);
     r.side(1,action);
     r.tick(4700);
     r.cancelHold();

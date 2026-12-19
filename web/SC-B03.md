@@ -8,12 +8,12 @@ Start `Start-iPhone-VR.cmd` and follow the [iPhone guide](../iPhone试玩.md). P
 
 - Push forward or back to walk. Release to stop. Head tracking controls the direction you face.
 - With **Head tracking**, center the dot on a button, a ring or a clear floor spot for about one second. Look away to cancel. The controller remains available throughout the ride.
-- Flick the stick left or right from center to enter VR. In a ride, a short flick confirms once on release.
+- Tap the phone to enter VR with sound and allow motion. You can also flick the stick to start. In a ride, a short flick confirms once on release.
 - Hold left or right for five seconds to choose a ride. Release, then flick left or right to browse. Leave the stick centered for four seconds to begin.
-- After a ride ends, wait ten seconds for the next ride or flick to start immediately. The 14 rides repeat in order.
+- After a ride ends, wait ten seconds for the next ride or flick to start immediately. The 16 rides repeat in order.
 - Tap with two fingers for settings. Adjust **FOV +** or **FOV −** to suit the headset. On the trusted HTTPS link, use **ENABLE GYRO** to allow motion or **RECENTER** to reset the view.
 
-For the first ride, follow **Call lift**, **Step into your spot**, **Press 1**, and **Step to new ring** when the wheelchair arrives at floor 8. Some rides begin inside the car. Using the stick cancels any unfinished gaze action. Center the stick and look at the next target to begin again. Gaze is paused during ride selection and settings.
+The first ride calls the lift and boards automatically on launch. Follow **Press 1**, then **Step to new ring** when the wheelchair arrives at floor 8. Replays keep the manual hall and boarding controls. Using the stick cancels any unfinished gaze action. Center the stick and look at the next target to begin again. Gaze is paused during ride selection and settings.
 
 If the trigger starts music or the keys change volume, use the stick alone. If a pointer moves, check the controller mode. Test the signals before putting on the headset.
 

@@ -1,4 +1,5 @@
 import type {
+  HallRequestType,
   BypassEventBanner,
   ExternalLobbyState,
   GuidanceMetrics,
@@ -83,6 +84,20 @@ export interface CabinScanResult {
 }
 
 export interface DeviceTelemetry {
+  runNumber?: number;
+  playerRollRad?: number;
+  hallRequestSelected?: HallRequestType | null;
+  pressedFloors?: number[];
+  einkSubtitle?: string;
+  task?: import('../engine/interactiveRide').TaskView | null;
+  vr?: {
+    title: string | null;
+    detail?: string | null;
+    gaze: string | null;
+    progress: number;
+    audio: 'muted' | 'running' | 'waiting';
+    fov: number;
+  };
   deviceId: string;
   deviceName: string;
   mode: ClientDeviceMode;

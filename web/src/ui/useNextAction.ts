@@ -50,6 +50,7 @@ const GAZE_TITLE: Partial<Record<NextActionKind, string>> = {
  */
 export function useNextAction(input: PromptInput): NextActionView {
   const kind = useGameStore((s) => deriveNextAction(s));
+  const task = useGameStore(s => s.task);
   const preArrival = useGameStore((s) => Math.ceil(s.preArrivalSec));
   const currentFloor = useGameStore((s) => s.currentFloor);
   const targetFloor = useGameStore((s) => s.targetFloor);
@@ -92,6 +93,7 @@ export function useNextAction(input: PromptInput): NextActionView {
 
     const actionable = ACTIONABLE.includes(kind);
     const title =
+      (task && kind !== 'restart' && kind !== 'paused' && task.label) ||
       (input === 'touch' && TOUCH_TITLE[kind]) ||
       (input === 'gaze' && GAZE_TITLE[kind]) ||
       NEXT_ACTION_TEXT[kind];
@@ -106,5 +108,5 @@ export function useNextAction(input: PromptInput): NextActionView {
       notice,
       callout,
     };
-  }, [kind, preArrival, currentFloor, targetFloor, guidanceEnabled, stopEvent, assistInSec, notice, input]);
+  }, [kind, task, preArrival, currentFloor, targetFloor, guidanceEnabled, stopEvent, assistInSec, notice, input]);
 }

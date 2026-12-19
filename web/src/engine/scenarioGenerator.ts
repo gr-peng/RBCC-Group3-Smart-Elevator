@@ -1,4 +1,5 @@
 import { getLiftSpec, type LiftClassId, type LiftClassSpec } from './liftSpecs';
+import { interactiveConfig, isInteractive, rides } from './interactiveRide';
 import {
   ARCHETYPE_SPECS,
   type MidRideStopEvent,
@@ -47,6 +48,22 @@ export const SCENARIO_CATALOG: ScenarioDefinition[] = [
     moment: 'Lunch rush',
     hook: 'Riders crowd the door. A wheelchair user is waiting below.',
     takeaway: 'The rings moved riders back, so the doorway stayed clear.',
+  },
+  {
+    id: 'step_out_back',
+    name: rides.step_out_back.name, shortName: rides.step_out_back.name,
+    milestoneTag: 'S1', weight: 6, defaultLiftType: 'large', liftFit: ['large'],
+    tagline: 'Two exits and a stroller pickup.', moment: 'Morning rush',
+    hook: rides.step_out_back.hook,
+    takeaway: 'You cleared the doorway twice and made room for the stroller.',
+  },
+  {
+    id: 'fragile_delivery',
+    name: rides.fragile_delivery.name, shortName: rides.fragile_delivery.name,
+    milestoneTag: 'S1', weight: 6, defaultLiftType: 'huge', liftFit: ['huge'],
+    tagline: 'Protect the campus model on its way to the exhibition.', moment: 'Exhibition day',
+    hook: rides.fragile_delivery.hook,
+    takeaway: 'You brought the campus model to the exhibition floor.',
   },
   {
     id: 's1_no_intervention',
@@ -419,6 +436,7 @@ export interface GenerateScenarioOptions {
 
 export function generateScenarioConfig(options: GenerateScenarioOptions = {}): ScenarioConfig {
   const scenarioId = options.scenarioId ?? rollWeightedScenario();
+  if (isInteractive(scenarioId)) return interactiveConfig(scenarioId);
   const def = SCENARIO_CATALOG.find((s) => s.id === scenarioId) ?? SCENARIO_CATALOG[0];
   const liftType: LiftClassId = options.liftType ?? def.defaultLiftType;
   const spec = getLiftSpec(liftType);

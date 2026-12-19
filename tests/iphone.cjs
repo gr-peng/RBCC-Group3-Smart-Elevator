@@ -12,9 +12,15 @@ async function main(){
   const pc=await browser.newPage({viewport:{width:1280,height:800}});
   pc.on('pageerror',e=>console.error('PC',e.message));
   await pc.goto(base+'/connect');
+  const showQr = async () => {
+    await pc.locator('main').first().waitFor();
+    if (await pc.getByRole('button',{name:'Show QR'}).isVisible()) await pc.getByRole('button',{name:'Show QR'}).click();
+  };
+  await showQr();
   await pc.getByText('Play on iPhone').waitFor({timeout:20000});
   await pc.screenshot({path:dir+'/pc.png'});
   await pc.goto(base+'/connect?head=1');
+  await showQr();
   await pc.getByText(/SHA-256 · expires/).waitFor({timeout:15000});
   await pc.close();
   phone=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
@@ -58,7 +64,8 @@ async function main(){
   await phone.setViewportSize({width:844,height:390});
   await phone.keyboard.press('a');
   const action=phone.locator('[data-remote-scene][aria-label="Confirm ride action"]');
-  for(const cue of ['Call lift','Step into your spot','Press 1','Step to new ring']){
+  await phone.keyboard.press('c');
+  for(const cue of ['Press 1','Step to new ring']){
     let prompt=phone.getByText('Flick left or right · '+cue,{exact:true});
     await prompt.first().waitFor({timeout:45000});
     assert.equal(await prompt.count(),2);
@@ -71,11 +78,9 @@ async function main(){
     assert.ok(!/[\u4e00-\u9fff]/.test(await phone.locator('body').innerText()));
     console.log('Two-eye prompt',cue);
     await phone.waitForTimeout(650);
-    if(cue==='Call lift'){
-      await phone.keyboard.press('a');
-      await phone.waitForTimeout(400);
-      assert.ok(await prompt.first().isVisible());
-      await phone.keyboard.press('c');
+    if(cue==='Press 1'){
+      assert.equal(sent.filter(x=>x.event==='hall_request').length,1);
+      assert.doesNotMatch(await phone.locator('body').innerText(),/hold .*choose/i);
       await settings();
       await phone.getByRole('button',{name:'RECENTER',exact:true}).waitFor({timeout:6000});
       const sound = phone.getByRole('button',{name:/^SFX (ON|OFF)$/});
@@ -95,22 +100,7 @@ async function main(){
       console.log('FOV 116 to 128 and back, lens unchanged');
       await settings();
       await action.waitFor({timeout:6000});
-      assert.ok(pose);
-      const {playerYawRad,playerYcm}=pose;
-      await phone.keyboard.press('s');
-      await phone.waitForTimeout(850);
-      await phone.keyboard.press('d');
-      await phone.keyboard.press('c');
-      await phone.waitForTimeout(550);
-      assert.ok(pose.playerYcm>playerYcm);
-      assert.equal(pose.playerYawRad,playerYawRad);
-      const stopped=pose.playerYcm;
-      await phone.waitForTimeout(450);
-      assert.equal(pose.playerYcm,stopped);
-      assert.equal(pose.phase,'lobby');
-      console.log('Walk in lobby, stopped, yaw unchanged',playerYcm,stopped,pose.playerYawRad);
-    }
-    if(cue==='Press 1'){
+      assert.ok(pose.playerInCabin);
       const x=me.x_cm,y=me.y_cm;
       await phone.keyboard.press('w');
       await phone.waitForTimeout(360);
@@ -120,20 +110,20 @@ async function main(){
       assert.ok(me.y_cm<y);
       console.log('Server accepted backward walking in cabin',y,me.y_cm);
     }
-    if(cue==='Call lift'||cue==='Step to new ring')await phone.screenshot({path:dir+(cue==='Call lift'?'/stereo.png':'/shift.png')});
-    await phone.keyboard.press(['Call lift','Press 1','Ride again'].includes(cue)?'d':'a');
+    await phone.screenshot({path:dir+(cue==='Press 1'?'/stereo.png':'/shift.png')});
+    await phone.keyboard.press(cue==='Press 1'?'d':'a');
     await phone.keyboard.press('c');
   }
   await phone.locator('[data-ride-end]').first().waitFor({timeout:45000});
   await phone.screenshot({path:dir+'/debrief.png'});
   const endAt=Date.now();
-  assert.equal(await phone.getByText(/Next in .*Clear Standby/).count(),2);
-  await phone.getByText('Flick left or right · Call lift',{exact:true}).first().waitFor({timeout:25000});
+  assert.equal(await phone.getByText(/Next in .*Step Out, Step Back/).count(),2);
+  await phone.locator('[data-step="-1"][data-ready="yes"]').first().waitFor({timeout:25000});
   assert.ok(Date.now()-endAt>8000);
   await phone.keyboard.press('a');
   await phone.keyboard.press('c');
   await phone.waitForTimeout(950);
-  assert.equal(sent.filter(x=>x.event==='hall_request').at(-1).mission,'s1_no_intervention');
+  assert.equal(sent.filter(x=>x.event==='hall_request').at(-1).mission,'step_out_back');
   assert.ok(shift && done && riding);
   assert.ok(sent.filter(x=>x.event==='player_state').length>=3);
   console.log('PASS: centered prompts, boarding, floor 1, F8 shift, auto-advance to second ride');

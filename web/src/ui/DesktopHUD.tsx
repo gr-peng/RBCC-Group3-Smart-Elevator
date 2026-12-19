@@ -75,16 +75,24 @@ const ActionPill: React.FC = () => {
   const pressDoorControl = useGameStore((s) => s.pressDoorControl);
 
   const showcase = useVision(s => s.showcase);
+  const task = useGameStore(s => s.task);
   const mission = useVision(s => s.mission);
   const stopAction = useVision(s => s.action);
   const playerStep = useGameStore(s => s.guidanceFrame?.shift_assignments.find(a => a.rider_id === 'player'));
   React.useEffect(() => {
-    if (!showcase || phase !== 'doors_open' || snapTarget || paused) return;
+    if (task || !showcase || phase !== 'doors_open' || snapTarget || paused) return;
     const timer = window.setTimeout(() => pressInteriorFloor(1), 850);
     return () => window.clearTimeout(timer);
-  }, [showcase, phase, snapTarget, paused, playerInCabin, pressInteriorFloor]);
+  }, [task, showcase, phase, snapTarget, paused, playerInCabin, pressInteriorFloor]);
 
   if (phase === 'debrief') return null;
+  if (task && !paused) {
+    const enabled = nextKind === 'call' || nextKind === 'press' || nextKind === 'shift';
+    return <button type="button" disabled={!enabled} onClick={() => useGameStore.getState().performNextAction()}
+      className={`sm-btn pointer-events-auto gap-3 px-5 py-3 font-bold ${enabled ? 'sm-action' : 'sm-surface-dark'}`}>
+      {task.hit ? 'Model bumped · −5' : task.label} {enabled && <kbd className="sm-key">E</kbd>}
+    </button>;
+  }
   if (showcase && !paused && phase === 'lobby') return (
     <button type="button" onClick={() => selectHallRequest('comfort')}
       className="sm-btn sm-action pointer-events-auto flex items-center gap-3 px-5 py-3 text-[15px] font-bold">

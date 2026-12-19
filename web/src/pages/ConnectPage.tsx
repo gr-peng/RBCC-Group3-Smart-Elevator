@@ -2,11 +2,15 @@ import React, {useState, useEffect} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
 import {ArrowDown, ArrowUp, ArrowUpRight, CheckCircle2, Gamepad2, Headset, ScanLine, Smartphone} from 'lucide-react';
 import {connectController, newRoom, type LinkStatus} from '../vr/controllerLink';
+import {PhoneMirror, usePhoneMirror} from './PhoneMirror';
 
 type Config = {ip:string; game:string; preview:string; secure:string; fingerprint:string; expires:string};
 
 export function ConnectPage() {
   const [conf, setConf] = useState<Config>();
+  const live = usePhoneMirror(!!conf);
+  const [showQR, setShowQR] = useState(false);
+  useEffect(() => { if (!live) setShowQR(false); }, [live]);
   const [step, setStep] = useState(() => new URLSearchParams(location.search).get('head') === '1' ? 1 : 0);
   const [sessions, setSessions] = useState(-1);
   const [room] = useState(newRoom);
@@ -40,10 +44,14 @@ export function ConnectPage() {
     return ()=>clearInterval(timer);
   },[]);
   if(!conf) return <div className="grid h-full place-items-center">Run Start-iPhone-VR.cmd on your computer to pair.</div>;
+  if (live && !showQR) return <PhoneMirror live={live} onPair={() => setShowQR(true)} />;
   const full = step === 1;
   const code = new URL(full ? conf.secure : conf.preview);
   if (keyboard) code.searchParams.set('pad',room);
   return <main className="h-full overflow-y-auto bg-concrete text-ink">
+    {live && <button onClick={() => setShowQR(false)} className="w-full bg-ink py-3 text-sm font-bold text-signal">
+      Return to live view
+    </button>}
     <div className="mx-auto max-w-[990px] px-6 pb-12 pt-7 md:pt-12">
       <header className="mb-10 flex items-center justify-between border-b-2 border-ink pb-4">
         <div className="flex items-center gap-3 font-mono text-sm font-black tracking-[.1em]">
@@ -80,11 +88,11 @@ export function ConnectPage() {
           {(!full ? [
             [Smartphone,'Join the same Wi-Fi network','Open the link to test the controls and stereo view. Choose Head tracking for motion access.'],
             [Gamepad2,'Pair the controller and hold @ + Y','Connect SC-B03 to the iPhone. Push forward or back to walk. Release to stop. If the pointer moves, switch modes again.'],
-            [Headset,'Flick to confirm. Hold to choose.','Flick left or right to enter VR or confirm a prompt. Hold either direction for 5 seconds to choose a ride. Center the stick between actions.']
+            [Headset,'Tap to enter VR with sound','The first elevator opens automatically. Flick left or right to confirm. This screen will show the headset view.']
           ] as const : [
             [Smartphone,'Start with Controller test','Tap the phone with two fingers to download the temporary certificate. Use a trusted network and verify the SHA-256 fingerprint below before installing.'],
             [CheckCircle2,'Verify the certificate on iPhone','In Settings, open Profile Downloaded. In General › About › Certificate Trust Settings, trust only this Space Matters VR profile. Remove it after the demo in VPN & Device Management.'],
-            [Headset,'Scan and allow motion in Safari','Hold the phone sideways and tap to allow motion. Turn your head to look around. Stop if you see a certificate warning.']
+            [Headset,'Tap to enter VR with sound','Hold the phone sideways and allow motion. This page will show the live view automatically. Stop if you see a certificate warning.']
           ] as const).map(([Icon,title,desc],i)=><div key={i} className="flex gap-4">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center border border-ink bg-signal"><Icon size={22}/></div>
             <div><h2 className="mb-1.5 text-lg font-bold leading-snug">{title}</h2>
@@ -93,7 +101,7 @@ export function ConnectPage() {
         </section>
       </div>
       <footer className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-ink/40 pt-5 text-sm">
-        <span>14 rides · 10s to the next ride · Hold left or right for 5s to choose</span>
+        <span>16 rides · 10s to the next ride · Hold left or right for 5s to choose</span>
         <nav className="flex flex-wrap gap-4 font-bold">{[[conf.game,'Play on PC'],['/admin','Monitor'],['/controller','Controller']].map(([href,title])=>
           <a key={title} href={href} target="_blank" rel="noreferrer" className="flex items-center gap-1 underline underline-offset-4">{title}<ArrowUpRight size={14}/></a>)}</nav>
       </footer>

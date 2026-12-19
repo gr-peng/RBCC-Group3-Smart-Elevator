@@ -29,6 +29,8 @@ export function selectedPlayer(p: PlayerPersona, pad: HallRequestType): PlayerPe
 
 export const missions = [
   { key: 's1', id: 'vienna_door_hog', tag: 'S1', label: 'Make room', note: 'F8 · Step left for the wheelchair when prompted.' },
+  { key: 'step', id: 'step_out_back', tag: 'S1', label: 'Step Out, Step Back', note: 'F8 · Step aside for two riders. F5 · Make room for a stroller.' },
+  { key: 'delivery', id: 'fragile_delivery', tag: 'S1', label: 'The Fragile Delivery', note: 'Turn the model to fit the gap and deliver it at F1.' },
   { key: 'clear', id: 's1_no_intervention', tag: 'S1', label: 'Clear path', note: 'The door is clear. Watch for a ride without any cues.' },
   { key: 's2', id: 'skip_full_onboard', tag: 'S2.1', label: 'Full car', note: 'F8 · Check for space. F5 · Let a rider out.' },
   { key: 'wait', id: 'truly_full_wait_next', tag: 'S2.1', label: 'Wait for next', note: 'Wait in the lobby until the next car arrives.' },

@@ -2,6 +2,7 @@
 from math import floor
 
 from config import LIFTS
+from interactive_rides import RIDES
 from schemas import Rider, Solve
 from solver.engine import solve
 
@@ -9,6 +10,7 @@ from solver.engine import solve
 # Keep v1 case numbers for older clients. A mission selects the exact route.
 ROUTES = {
     "vienna_door_hog": (2, "large", "S1", "Make room for a wheelchair"),
+    **{key: (r['case'], r['lift'], "S1", r['name']) for key, r in RIDES.items()},
     "s1_no_intervention": (1, "standard", "S1", "Clear entrance · no intervention"),
     "skip_full_onboard": (10, "standard", "S2.1", "Full car · preserve the exit"),
     "truly_full_wait_next": (10, "compact", "S2.1", "Full car · wait for the next lift"),
@@ -33,7 +35,13 @@ def preset(opts):
         stops.append(dict(floor=level, kind=kind, boarding=list(boarding),
                           exiting=[r.id for r in riders if r.destination == level]))
 
-    if name == "vienna_door_hog":
+    if name in RIDES:
+        for actor in RIDES[name]['cast']:
+            if not actor.get('joins'):
+                add(*actor['at'], actor['kind'], actor['dest'])
+        stop(8, "trapped_exit")
+        stop(5, "pickup", "stroller" if name == 'step_out_back' else "luggage")
+    elif name == "vienna_door_hog":
         add(40, 115, "luggage")
         add(100, 50)
         add(165, 95)

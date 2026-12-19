@@ -34,22 +34,27 @@ export function useElevatorAudio(): void {
   const prevFloorRef = useRef<number>(currentFloor);
   const prevBypassKeyRef = useRef<string | null>(null);
 
-  // Unlock Web Audio on first user interaction anywhere in the page
+  // Run before the controller consumes the keystroke. A touch release can
+  // also resume audio after iOS interrupts playback.
   useEffect(() => {
     const unlock = () => soundEngine.unlock();
-    window.addEventListener('pointerdown', unlock, { passive: true });
-    window.addEventListener('keydown', unlock, { passive: true });
-    window.addEventListener('touchstart', unlock, { passive: true });
+    const gestures = ['pointerdown', 'keydown', 'touchstart', 'touchend', 'click'];
+    const resume = () => { if (!document.hidden) unlock(); };
+    document.addEventListener('visibilitychange', resume);
+    for (const event of gestures) window.addEventListener(event, unlock, { passive: true, capture: true });
     return () => {
-      window.removeEventListener('pointerdown', unlock);
-      window.removeEventListener('keydown', unlock);
-      window.removeEventListener('touchstart', unlock);
+      for (const event of gestures) window.removeEventListener(event, unlock, true);
+      document.removeEventListener('visibilitychange', resume);
       soundEngine.setAmbient('silent');
+      soundEngine.releasePlayback();
     };
   }, []);
 
   // Continuous ambient bed selection
   useEffect(() => {
+    // Pick the new theme before scheduling its first bar, even if the
+    // next ride starts inside the car.
+    if (prevPhaseRef.current === 'debrief' && phase !== 'debrief') soundEngine.onNewCycle();
     soundEngine.setAmbient(phaseToAmbient(phase, paused));
   }, [phase, paused]);
 
@@ -72,8 +77,6 @@ export function useElevatorAudio(): void {
       soundEngine.playPassByWhoosh();
     } else if (prevPhase !== 'debrief' && phase === 'debrief') {
       soundEngine.playDebriefChime(spaceScore >= 75);
-    } else if (prevPhase === 'debrief' && phase === 'lobby') {
-      soundEngine.onNewCycle();
     }
   }, [phase, spaceScore]);
 

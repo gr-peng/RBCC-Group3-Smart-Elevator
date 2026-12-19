@@ -140,7 +140,7 @@ export class LiveWebSocketAdapter {
           this.requestedStep = undefined;
         }
         this.frame = msg;
-        if (showcase || mission) trackStop(msg);
+        if ((showcase || mission) && !msg.ride_task) trackStop(msg);
         if (typeof msg.metrics.doorway_clear === 'boolean') {
           this.samples++;
           this.clear += Number(msg.metrics.doorway_clear);

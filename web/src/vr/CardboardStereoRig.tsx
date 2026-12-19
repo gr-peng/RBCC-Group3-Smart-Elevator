@@ -128,10 +128,7 @@ interface StereoRenderPassProps {
     distCam: THREE.OrthographicCamera;
     distMat: THREE.ShaderMaterial;
   };
-  targetsRef: React.MutableRefObject<{
-    rtL: THREE.WebGLRenderTarget;
-    rtR: THREE.WebGLRenderTarget;
-  } | null>;
+  targetRef: React.MutableRefObject<THREE.WebGLRenderTarget | null>;
 }
 
 const StereoRenderPass: React.FC<StereoRenderPassProps> = ({
@@ -141,7 +138,7 @@ const StereoRenderPass: React.FC<StereoRenderPassProps> = ({
   deviceQuatRef,
   optics,
   distPipeline,
-  targetsRef,
+  targetRef,
 }) => {
   const { gl, scene, camera, size } = useThree();
 
@@ -150,9 +147,8 @@ const StereoRenderPass: React.FC<StereoRenderPassProps> = ({
     if (gyroActive && gotGyroRef.current) {
       camera.quaternion.multiplyQuaternions(yawOffsetRef.current, deviceQuatRef.current);
     }
-    if (!targetsRef.current) return;
-
-    const { rtL, rtR } = targetsRef.current;
+    if (gl.getContext().isContextLost()) return;
+    const target = targetRef.current;
     const persp = camera as THREE.PerspectiveCamera;
     const w = size.width;
     const h = size.height;
@@ -165,42 +161,41 @@ const StereoRenderPass: React.FC<StereoRenderPassProps> = ({
     persp.aspect = halfW / Math.max(1, h);
     persp.updateProjectionMatrix();
 
-    EYE_SHIFT.set(-halfIpd, 0, 0).applyQuaternion(camera.quaternion);
-    camera.position.copy(BASE_POS).add(EYE_SHIFT);
-    camera.updateMatrixWorld();
-    gl.setScissorTest(false);
-    gl.setRenderTarget(rtL);
-    gl.clear();
-    gl.render(scene, camera);
-
-    EYE_SHIFT.set(halfIpd, 0, 0).applyQuaternion(camera.quaternion);
-    camera.position.copy(BASE_POS).add(EYE_SHIFT);
-    camera.updateMatrixWorld();
-    gl.setRenderTarget(rtR);
-    gl.clear();
-    gl.render(scene, camera);
-
-    camera.position.copy(BASE_POS);
-    camera.updateMatrixWorld();
-
-    gl.setRenderTarget(null);
-    gl.setScissorTest(true);
-    gl.autoClear = false;
-    gl.setClearColor('#000000', 1);
-    gl.clear();
-
-    distPipeline.distMat.uniforms.uTex.value = rtL.texture;
-    gl.setViewport(0, 0, halfW, h);
-    gl.setScissor(0, 0, halfW, h);
-    gl.render(distPipeline.distScene, distPipeline.distCam);
-
-    distPipeline.distMat.uniforms.uTex.value = rtR.texture;
-    gl.setViewport(halfW, 0, w - halfW, h);
-    gl.setScissor(halfW, 0, w - halfW, h);
-    gl.render(distPipeline.distScene, distPipeline.distCam);
-
-    gl.setScissorTest(false);
-    gl.autoClear = true;
+    // Composite each eye before drawing the next. Reuse the color/depth
+    // buffers, and keep a direct stereo path during resize and recovery.
+    const autoClear = gl.autoClear;
+    try {
+      for (let eye = 0; eye < 2; eye++) {
+        const x = eye === 0 ? 0 : halfW;
+        const width = eye === 0 ? halfW : w - halfW;
+        EYE_SHIFT.set(eye === 0 ? -halfIpd : halfIpd, 0, 0).applyQuaternion(camera.quaternion);
+        camera.position.copy(BASE_POS).add(EYE_SHIFT);
+        camera.updateMatrixWorld();
+        if (target) {
+          gl.setScissorTest(false);
+          gl.setRenderTarget(target);
+          gl.autoClear = true;
+          gl.render(scene, camera);
+          distPipeline.distMat.uniforms.uTex.value = target.texture;
+          // Force the shared sampler to refresh for the second pass.
+          distPipeline.distMat.uniformsNeedUpdate = true;
+        }
+        gl.setRenderTarget(null);
+        gl.setViewport(x, 0, width, h);
+        gl.setScissor(x, 0, width, h);
+        gl.setScissorTest(true);
+        gl.autoClear = true;
+        if (target) gl.render(distPipeline.distScene, distPipeline.distCam);
+        else gl.render(scene, camera);
+      }
+    } finally {
+      camera.position.copy(BASE_POS);
+      camera.updateMatrixWorld();
+      gl.setRenderTarget(null);
+      gl.setScissorTest(false);
+      gl.setViewport(0, 0, w, h);
+      gl.autoClear = autoClear;
+    }
   }, 1);
 
   return null;
@@ -209,7 +204,7 @@ const StereoRenderPass: React.FC<StereoRenderPassProps> = ({
 /**
  * Battle-tested Cardboard VR Optical & Gyroscope Rig (iOS Safari + Android Chrome).
  * Caps stereo render targets at 1.5x DPR, skips R3F default pass via priority-1 StereoRenderPass,
- * and throttles telemetry pose sync to 10 Hz.
+ * and samples head orientation for the desktop spectator.
  */
 export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
   stereoActive,
@@ -338,18 +333,9 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
     return { distScene, distCam, distMat, quad };
   }, []);
 
-  // Allocate supersampled offscreen eye render targets (1.15x so barrel center stays sharp)
-  const targetsRef = useRef<{ rtL: THREE.WebGLRenderTarget; rtR: THREE.WebGLRenderTarget } | null>(
-    null,
-  );
-
+  const targetRef = useRef<THREE.WebGLRenderTarget | null>(null);
   useEffect(() => {
     if (!stereoActive) {
-      if (targetsRef.current) {
-        targetsRef.current.rtL.dispose();
-        targetsRef.current.rtR.dispose();
-        targetsRef.current = null;
-      }
       gl.setRenderTarget(null);
       gl.setScissorTest(false);
       gl.setViewport(0, 0, size.width, size.height);
@@ -360,31 +346,19 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
       return;
     }
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const dpr = gl.getPixelRatio();
     const tw = Math.max(64, Math.floor((size.width / 2) * dpr));
     const th = Math.max(64, Math.floor(size.height * dpr));
-    if (targetsRef.current) {
-      targetsRef.current.rtL.dispose();
-      targetsRef.current.rtR.dispose();
-    }
-    const opts: THREE.RenderTargetOptions = {
-      minFilter: THREE.LinearFilter,
-      magFilter: THREE.LinearFilter,
-      samples: 0,
-    };
-    targetsRef.current = {
-      rtL: new THREE.WebGLRenderTarget(tw, th, opts),
-      rtR: new THREE.WebGLRenderTarget(tw, th, opts),
-    };
-
+    const target = new THREE.WebGLRenderTarget(tw, th, {
+      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, samples: 0,
+    });
+    targetRef.current = target;
     return () => {
-      if (targetsRef.current) {
-        targetsRef.current.rtL.dispose();
-        targetsRef.current.rtR.dispose();
-        targetsRef.current = null;
-      }
+      targetRef.current = null;
+      distPipeline.distMat.uniforms.uTex.value = null;
+      target.dispose();
     };
-  }, [stereoActive, size.width, size.height, gl, camera]);
+  }, [stereoActive, size.width, size.height, gl, camera, distPipeline]);
 
   // Dispose distortion pipeline on unmount
   useEffect(() => {
@@ -415,13 +389,13 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
       if (calibratedRun.current !== useGameStore.getState().runNumber) recenterNow();
       camera.quaternion.multiplyQuaternions(yawOffsetRef.current, deviceQuatRef.current);
 
-      // Sync exact head yaw & pitch back into game store at ~10 Hz for `/admin` spectator
+      // Include roll so that tilting the headset also tilts the spectator view.
       poseSyncAccumRef.current += dt;
-      if (poseSyncAccumRef.current >= 0.1) {
+      if (poseSyncAccumRef.current >= 0.05) {
         poseSyncAccumRef.current = 0;
         EULER_SYNC.setFromQuaternion(camera.quaternion, 'YXZ');
         const st = useGameStore.getState();
-        st.setPlayerPose(st.playerXcm, st.playerYcm, EULER_SYNC.y, EULER_SYNC.x);
+        st.setPlayerPose(st.playerXcm, st.playerYcm, EULER_SYNC.y, EULER_SYNC.x, EULER_SYNC.z);
       }
     }
   }, -1); // Set head direction before CameraRig computes this frame's walking vector.
@@ -435,7 +409,7 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
       deviceQuatRef={deviceQuatRef}
       optics={optics}
       distPipeline={distPipeline}
-      targetsRef={targetsRef}
+      targetRef={targetRef}
     />
   );
 };

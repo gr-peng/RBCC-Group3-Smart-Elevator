@@ -11,7 +11,7 @@ import re
 import time
 from typing import Literal
 from PIL import Image, ImageChops
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from config import MODEL
 from schemas import Strict
 from scenarios import scenario
@@ -62,18 +62,39 @@ class LocalQwen:
         self.worker = ThreadPoolExecutor(max_workers=1)
         self.pending = None
 
-    def generate(self, prompt, image, max_new_tokens=96):
+    def preload(self):
+        if self.enabled and self.pending is None:
+            self.state = "loading"
+            self.pending = self.worker.submit(self.load)
+
+    def load(self):
+        try:
+            self._load()
+        except Exception:
+            self.state = "failed"
+            log.exception("Qwen initialization failed")
+            raise
+
+    def _load(self):
         import torch
         from transformers import AutoProcessor, Qwen3VLForConditionalGeneration
         if self.state != "ready":
             self.state = "loading"
             if not torch.cuda.is_available():
-                raise RuntimeError("Select a Colab GPU runtime to run Qwen")
-            self.proc = AutoProcessor.from_pretrained(MODEL)
+                raise RuntimeError("Qwen requires a CUDA GPU")
+            source = os.getenv("SM_QWEN_DIR") or MODEL
+            if os.getenv("SM_QWEN_DIR"):
+                torch.set_num_threads(2)
+            self.proc = AutoProcessor.from_pretrained(source)
             dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
             self.model = Qwen3VLForConditionalGeneration.from_pretrained(
-                MODEL, dtype=dtype, device_map={"":0}).eval()
+                source, dtype=dtype, device_map={"":0}).eval()
             self.state = "ready"
+
+    def generate(self, prompt, image, max_new_tokens=96):
+        import torch
+        if self.state != "ready":
+            self.load()
         content = [{"type":"image"}] if image else []
         content.append({"type":"text","text":prompt})
         text = self.proc.apply_chat_template([{"role":"user","content":content}],
@@ -96,6 +117,10 @@ class LocalQwen:
             self.pending = self.worker.submit(self.generate,prompt,image,max_new_tokens)
         # Wait without queuing additional requests behind a slow initial download.
         try:
+            # The first vision request also initializes GPU kernels. Allow
+            # time for that without increasing the simulation's text deadlines.
+            if image is not None and os.getenv("SM_QWEN_DIR"):
+                seconds = max(seconds, 20.0)
             timeout = float(os.getenv("SM_AI_TIMEOUT_S",str(seconds)))
             future = asyncio.wrap_future(self.pending)
             future.add_done_callback(lambda f: None if f.cancelled() else f.exception())
@@ -299,7 +324,29 @@ class DetectedObject(BaseModel):
 
 class CabinDetectionResult(BaseModel):
     model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
-    objects: list[DetectedObject] = Field(default_factory=list, max_length=16)
+    objects: list[DetectedObject] = Field(max_length=16)
+
+    @model_validator(mode="before")
+    @classmethod
+    def expand_rows(cls, payload):
+        if not isinstance(payload, dict) or not isinstance(payload.get("objects"), list):
+            return payload
+        rows = []
+        for row in payload["objects"]:
+            if isinstance(row, list) and len(row) == 6:
+                label, x1, y1, x2, y2, confidence = row
+                row = dict(label=label, category=label, bbox_2d=[x1, y1, x2, y2], confidence=confidence)
+            elif isinstance(row, dict) and "bbox_2d" not in row and "box_2d" not in row:
+                coords = ("x1", "y1", "x2", "y2")
+                box = row.get("bbox") or row.get("box")
+                if box is None and all(k in row for k in coords):
+                    box = [row[k] for k in coords]
+                row = dict(row, bbox_2d=box)
+            if isinstance(row, dict) and row.get("category") and not row.get("label"):
+                row = dict(row, label=row["category"])
+            rows.append(row)
+        return {**payload, "objects": rows}
+
     doorway_clear: bool | None = None
     summary: str | None = Field(default=None, max_length=240)
 
@@ -326,6 +373,8 @@ def _valid_object_bbox(box) -> list[int] | None:
         vals = [max(0, min(1000, int(round(float(v))))) for v in box]
     except (TypeError, ValueError):
         return None
+    if all(0 <= float(v) <= 1 for v in box):
+        vals = [int(round(float(v)*1000)) for v in box]
     x1, y1, x2, y2 = vals
     if x2 - x1 < 15 or y2 - y1 < 15:
         return None
@@ -349,12 +398,24 @@ async def detect_cabin(req):
         '"doorway_clear" (boolean), and "summary" (short one-sentence description). '
         f"Cabin class: {req.lift_type}, Floor: {req.floor}."
     )
+    local_gpu = bool(os.getenv("SM_QWEN_DIR"))
+    if local_gpu:
+        prompt = (
+            "Look down into this 3D elevator. Locate each visible passenger and luggage item once. "
+            "Return only compact JSON with keys objects and doorway_clear (boolean). "
+            "Use a single line. Each object must be a short array, never a dictionary. "
+            'Example format: {"objects":[["category",100,200,300,500,0.91]],"doorway_clear":true}. '
+            "Use actual [category,x1,y1,x2,y2,confidence] for each detection. "
+            "Category is one of person, wheelchair, stroller, luggage, cart, model. "
+            "Coordinates are integers normalized to 0-1000. Confidence is 0 to 1. "
+            "Ignore the floor ring, doors and walls. No commentary."
+        )
     result, reason = await qwen.ask(
         CabinDetectionResult,
         prompt,
         image,
-        seconds=25.0,
-        max_new_tokens=480,
+        seconds=75.0 if local_gpu else 25.0,
+        max_new_tokens=512 if local_gpu else 480,
     )
     latency_ms = int(round((time.monotonic() - t0) * 1000))
 

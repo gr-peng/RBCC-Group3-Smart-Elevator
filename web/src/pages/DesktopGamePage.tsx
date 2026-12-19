@@ -3,6 +3,7 @@ import { Canvas } from '@react-three/fiber';
 import { useNavigate } from 'react-router-dom';
 import { useGameStore } from '../store/useGameStore';
 import { ElevatorWorld } from '../scene/ElevatorWorld';
+import { DeliveryModel, taskSpot } from '../scene/DeliveryModel';
 import { CameraRig } from '../scene/CameraRig';
 import { DesktopHUD } from '../ui/DesktopHUD';
 import { DebriefModal } from '../ui/DebriefModal';
@@ -32,6 +33,7 @@ export const DesktopGamePage: React.FC = () => {
   const currentFloor = useGameStore((s) => s.currentFloor);
   const preArrivalSec = useGameStore((s) => Math.ceil(s.preArrivalSec));
   const guidanceEnabled = useGameStore((s) => s.guidanceEnabled);
+  const task = useGameStore(s => s.task);
   const hallRequestSelected = useGameStore((s) => s.hallRequestSelected);
   const pressedFloors = useGameStore((s) => s.pressedFloors);
   const playerPersona = useGameStore((s) => s.playerPersona);
@@ -108,7 +110,7 @@ export const DesktopGamePage: React.FC = () => {
           playerYawRad={playerYawRad}
           riders={riders}
           shiftAssignments={guidanceFrame?.shift_assignments ?? []}
-          incomingSpot={guidanceFrame?.incoming_spot ?? null}
+          incomingSpot={task ? taskSpot(task) : guidanceFrame?.incoming_spot ?? null}
           clearCorridorPoly={guidanceFrame?.clear_corridor_poly ?? []}
           exitCorridorPoly={guidanceFrame?.exit_corridor_poly}
           privacyBlobGrid={guidanceFrame?.privacy_blob_grid}
@@ -128,6 +130,7 @@ export const DesktopGamePage: React.FC = () => {
           onPressDoorControl={pressDoorControl}
           onClickSpot={snapPlayerToSpot}
         />
+        {task?.delivery && <DeliveryModel task={task} />}
         <CameraRig
           capturePreviewActive={adminWatching}
           onCapturePreview={publishPreview}

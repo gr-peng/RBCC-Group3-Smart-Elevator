@@ -48,6 +48,10 @@ const THEME_LOBBY_LOUNGE: MuzakBar[] = [
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  private previewPending = false;
+  private mediaOutput?: HTMLAudioElement;
+  private playbackSession?: { type: string };
+  private previousCategory = 'auto';
   private _muted = false;
   private listeners = new Set<(muted: boolean) => void>();
 
@@ -95,10 +99,11 @@ class SoundEngine {
       this.master.gain.setTargetAtTime(val ? 0.0001 : MASTER_GAIN, now, 0.015);
     }
     if (val) {
+      this.previewPending = false;
       this.stopAllAmbient();
+      this.releasePlayback();
     } else {
       this.unlock();
-      this.applyAmbient(this.desiredAmbient);
     }
     for (const cb of this.listeners) cb(this._muted);
   }
@@ -131,23 +136,92 @@ class SoundEngine {
     }
   }
 
-  /** Creates/resumes the AudioContext on a user gesture and starts any pending ambient bed. */
+  get supported() {
+    return typeof window !== 'undefined' && ('AudioContext' in window || 'webkitAudioContext' in window);
+  }
+
+  get running() {
+    return this.ctx?.state === 'running';
+  }
+
+  /** Keep the chime pending if iOS waits for the motion prompt to close. */
+  public testSound() {
+    this.previewPending = true;
+    this.muted = false;
+    this.unlock();
+  }
+
+  private onRunning = () => {
+    if (!this.running || this._muted) return;
+    if (this.desiredAmbient !== this.activeAmbient) this.applyAmbient(this.desiredAmbient);
+    if (this.previewPending) {
+      this.previewPending = false;
+      this.playArrivalChime();
+    }
+  };
+
+  // Request media playback before creating the graph. On older iOS the
+  // same synthesized mix can play through a media element instead.
+  private preparePlayback() {
+    if (this.playbackSession || this.mediaOutput) return;
+    const session = (navigator as Navigator & { audioSession?: {type: string} }).audioSession;
+    if (!session) return;
+    try {
+      this.previousCategory = session.type;
+      session.type = 'playback';
+      this.playbackSession = session;
+    } catch { /* Try inline playback on the next gesture. */ }
+  }
+
+  private playInline(ctx: AudioContext) {
+    if (this.playbackSession || !this.master || !ctx.createMediaStreamDestination ||
+        !(/iPhone|iPad|iPod/.test(navigator.userAgent) ||
+          (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))) return;
+    try {
+      if (!this.mediaOutput) {
+        const node = ctx.createMediaStreamDestination();
+        const audio = new Audio();
+        audio.setAttribute('playsinline', '');
+        audio.srcObject = node.stream;
+        const master = this.master;
+        let routed = false;
+        // Leave the direct output intact until the browser actually plays.
+        audio.onplaying = () => {
+          if (!routed && !audio.paused) {
+            master.disconnect(ctx.destination);
+            routed = true;
+          }
+        };
+        audio.onpause = audio.onerror = () => {
+          if (routed) master.connect(ctx.destination);
+          routed = false;
+        };
+        master.connect(node);
+        this.mediaOutput = audio;
+      }
+      if (this.mediaOutput.paused) void this.mediaOutput.play().catch(() => {});
+    } catch { /* Standard Web Audio is still connected. */ }
+  }
+
+  public releasePlayback() {
+    this.previewPending = false;
+    this.mediaOutput?.pause();
+    if (this.playbackSession) {
+      try { this.playbackSession.type = this.previousCategory; } catch { /* unsupported */ }
+      this.playbackSession = undefined;
+    }
+  }
+
+  /** Must run synchronously within the tap, before fullscreen or permission prompts. */
   public unlock(): void {
     if (this._muted || typeof window === 'undefined') return;
+    this.preparePlayback();
     const ctx = this.ensureContext();
     if (!ctx) return;
-    if (ctx.state === 'suspended') {
-      ctx
-        .resume()
-        .then(() => {
-          if (!this._muted && this.desiredAmbient !== this.activeAmbient) {
-            this.applyAmbient(this.desiredAmbient);
-          }
-        })
-        .catch(() => {});
-    } else if (this.desiredAmbient !== this.activeAmbient) {
-      this.applyAmbient(this.desiredAmbient);
-    }
+    this.playInline(ctx);
+    if (ctx.state !== 'running' && ctx.state !== 'closed') {
+      void ctx.resume().then(this.onRunning).catch(() => {});
+    } else this.onRunning();
   }
 
   private ensureContext(): AudioContext | null {
@@ -157,7 +231,8 @@ class SoundEngine {
         window.AudioContext ||
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
-      this.ctx = new AudioCtx();
+      try { this.ctx = new AudioCtx(); } catch { return null; }
+      this.ctx.onstatechange = this.onRunning;
       this.master = this.ctx.createGain();
       this.master.gain.value = this._muted ? 0.0001 : MASTER_GAIN;
       this.master.connect(this.ctx.destination);
@@ -166,15 +241,12 @@ class SoundEngine {
       this.loungeBusGain.gain.value = 0.72;
       this.loungeBusGain.connect(this.master);
     }
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
     return this.ctx;
   }
 
   private out(): { ctx: AudioContext; dest: AudioNode } | null {
     const ctx = this.ensureContext();
-    if (!ctx || !this.master || ctx.state === 'suspended') return null;
+    if (!ctx || !this.master || ctx.state !== 'running') return null;
     return { ctx, dest: this.master };
   }
 
@@ -264,7 +336,7 @@ class SoundEngine {
       this.stopAllAmbient();
       return;
     }
-    if (!this.ctx || this.ctx.state === 'suspended') {
+    if (!this.ctx || this.ctx.state !== 'running') {
       return;
     }
     if (mode === this.activeAmbient) return;
@@ -339,7 +411,7 @@ class SoundEngine {
 
   private playLoungeBar(): void {
     const ctx = this.ensureContext();
-    if (!ctx || !this.loungeBusGain || ctx.state === 'suspended') return;
+    if (!ctx || !this.loungeBusGain || ctx.state !== 'running') return;
     const now = ctx.currentTime + 0.02;
     const dest = this.loungeBusGain;
 

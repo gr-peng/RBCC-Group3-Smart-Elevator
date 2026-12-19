@@ -1,4 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PerspectiveCamera, Vector3 } from 'three';
+import { cmToThree, personaToArchetype, ARCHETYPE_SPECS } from '../types/contract';
+import { QRCodeSVG } from 'qrcode.react';
+import { PhoneMirror } from '../pages/PhoneMirror';
 import { Canvas, useThree } from '@react-three/fiber';
 import { Camera, Loader2, RefreshCw, ScanEye, Sparkles } from 'lucide-react';
 import { getLiftSpec } from '../engine/liftSpecs';
@@ -12,7 +16,39 @@ import type {
   QwenDetectionTelemetry,
 } from '../types/fleet';
 
+// Project the simulation's rider positions through the same ceiling camera.
+function simulatedScan(d: DeviceTelemetry): CabinScanResult {
+  const spec = getLiftSpec(d.liftType);
+  const span = Math.max(spec.width_cm, spec.depth_cm)/100;
+  const camera = new PerspectiveCamera(52,1,.1,40);
+  camera.position.set(0,span*1.48+.72,span*.62);
+  camera.lookAt(0,.55,-.1);
+  camera.updateMatrixWorld();
+  const objects: CabinDetectedObject[] = [];
+  const clamp = (v:number) => Math.max(0,Math.min(1000,Math.round(v)));
+  const people = d.riders.filter(r => r.in_cabin && r.id !== 'player');
+  const positions = people.map(r => ({x:r.x_cm,y:r.y_cm,kind:r.archetype,player:false}));
+  if (d.playerInCabin) positions.push({x:d.playerXcm,y:d.playerYcm,kind:personaToArchetype(d.playerPersona),player:true});
+  for (const {x,y,kind,player} of positions) {
+    const body = ARCHETYPE_SPECS[kind] ?? ARCHETYPE_SPECS.commuter;
+    const [cx,,cz] = cmToThree(x,y,spec);
+    const radius = body.radius_cm/100;
+    const pts = [0,body.eye_height_m+.13].flatMap(h => [-1,1].flatMap(i =>
+      [-1,1].map(j=>new Vector3(cx+i*radius,h,cz+j*radius*.6).project(camera))));
+    const xs = pts.map(p=>clamp((p.x+1)*500)), ys=pts.map(p=>clamp((1-p.y)*500));
+    const category: CabinDetectedObject['category'] = kind==='fragile_model'?'model':kind==='delivery_cart'?'cart':
+      kind.startsWith('elderly')?'elderly':kind==='wheelchair'||kind==='luggage'||kind==='stroller'?kind:'person';
+    objects.push({label:player?'Player':body.label,category,confidence:0,extra_clearance_cm:body.extra_clearance_cm,
+      bbox_2d:[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)]});
+  }
+  const clear = !positions.some(p=>p.y<45 && Math.abs(p.x-spec.width_cm/2)<45);
+  return {id:'simulation',provider:'simulated',timestamp_ms:d.updatedAt,device_id:d.deviceId,scenario_id:d.scenarioId,
+    floor:d.currentFloor,lift_type:d.liftType,objects,doorway_clear:clear,image_data_url:'',latency_ms:0,
+    summary:objects.length+' riders in the cabin · '+(clear?'Doorway clear':'Keep the doorway clear')};
+}
+
 interface QwenVisionPanelProps {
+  phoneLink?: string;
   backendHealth: BackendHealthSnapshot;
   selectedDevice: DeviceTelemetry | null;
   suspendWebGL?: boolean;
@@ -438,7 +474,8 @@ const OverheadCameraRig: React.FC<{
 const MultiBoxOverlay: React.FC<{
   objects: CabinDetectedObject[];
   hoveredIdx: number | null;
-}> = ({ objects, hoveredIdx }) => (
+  simulated?: boolean;
+}> = ({ objects, hoveredIdx, simulated }) => (
   <svg
     viewBox="0 0 100 100"
     preserveAspectRatio="none"
@@ -454,7 +491,7 @@ const MultiBoxOverlay: React.FC<{
       const isHighlighted = hoveredIdx === idx;
       const dimmed = hoveredIdx !== null && !isHighlighted;
       const cLen = Math.min(3.5, w * 0.28, h * 0.28);
-      const label = `${obj.label.toUpperCase()} ${Math.round(obj.confidence * 100)}%${
+      const label = `${obj.label.toUpperCase()} ${simulated ? '—' : Math.round(obj.confidence * 100)+'%'}${
         obj.extra_clearance_cm > 0 ? ` +${obj.extra_clearance_cm}cm` : ''
       }`;
       const labelW = Math.min(72, Math.max(18, label.length * 1.45 + 2));
@@ -597,6 +634,7 @@ export const BoundingBoxPreview: React.FC<{
 export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
   backendHealth,
   selectedDevice,
+  phoneLink,
   suspendWebGL = false,
   onScanComplete,
 }) => {
@@ -604,7 +642,9 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
   const [selectedScanId, setSelectedScanId] = useState<string | null>(null);
   const [selectedDetId, setSelectedDetId] = useState<string | null>(null);
   const [hoveredObjIdx, setHoveredObjIdx] = useState<number | null>(null);
-  const [autoScan, setAutoScan] = useState(false);
+  const [autoOverride, setAutoScan] = useState<boolean>();
+  const autoScan = autoOverride ?? (!!phoneLink && backendHealth.qwenState === 'ready' &&
+    (selectedDevice?.mode === 'mobile-vr-stereo' || selectedDevice?.mode === 'mobile-webxr'));
   const [testProp, setTestProp] = useState<TestPropKind>('suitcase');
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
@@ -627,7 +667,8 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
     return Array.from(map.values()).sort((a, b) => b.timestamp_ms - a.timestamp_ms);
   }, [backendHealth.cabinScans, localScan]);
 
-  const activeScan = useMemo(() => {
+  const simulated = backendHealth.qwenState === 'disabled';
+  const savedScan = useMemo(() => {
     if (!cabinScans.length) return null;
     if (selectedScanId) {
       const found = cabinScans.find((s) => s.id === selectedScanId);
@@ -636,6 +677,7 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
     return cabinScans[0];
   }, [cabinScans, selectedScanId]);
 
+  const activeScan = simulated ? (selectedDevice ? simulatedScan(selectedDevice) : null) : savedScan;
   const detections = useMemo(() => {
     const map = new Map<string, QwenDetectionTelemetry>();
     if (localDet) {
@@ -717,13 +759,19 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
     }
   }, [backendHealth.online, onScanComplete, selectedDevice, suspendWebGL]);
 
+  // Pose packets arrive many times per second. Keep one stable scan clock.
+  const tick = useRef<() => void>(() => {});
+  tick.current = () => {
+    if (!document.hidden && !scanning && captureRef.current && selectedDevice?.backendStatus !== 'connecting')
+      void runCabinScan();
+  };
+  const deviceId = selectedDevice?.deviceId;
   useEffect(() => {
-    if (!autoScan || !backendHealth.online || !selectedDevice || suspendWebGL) return;
-    const id = window.setInterval(() => {
-      if (!scanning) void runCabinScan();
-    }, 8000);
-    return () => window.clearInterval(id);
-  }, [autoScan, backendHealth.online, runCabinScan, scanning, selectedDevice, suspendWebGL]);
+    if (!autoScan || !backendHealth.online || !deviceId || suspendWebGL || tab === 'prop_triage') return;
+    const first = window.setTimeout(() => tick.current(), 1800);
+    const id = window.setInterval(() => tick.current(), 8000);
+    return () => { window.clearTimeout(first); window.clearInterval(id); };
+  }, [autoScan, backendHealth.online, deviceId, suspendWebGL, tab]);
 
   const runPropScan = useCallback(async (propOverride?: TestPropKind) => {
     const kind = propOverride ?? testProp;
@@ -766,7 +814,9 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
   }, [backendHealth.online, onScanComplete, testProp]);
 
   const scanMatchesDevice =
-    activeScan && (!selectedDevice || !activeScan.device_id || activeScan.device_id === selectedDevice.deviceId);
+    activeScan && (!selectedDevice || !activeScan.device_id || activeScan.device_id === selectedDevice.deviceId) &&
+    (!selectedDevice || (!activeScan.scenario_id || activeScan.scenario_id === selectedDevice.scenarioId) &&
+      activeScan.floor === selectedDevice.currentFloor);
   const liveOverlayObjects = scanMatchesDevice ? activeScan.objects : [];
 
   return (
@@ -775,7 +825,7 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
           <ScanEye className="h-4 w-4 text-ink" />
-          <strong className="tracking-tight">OVERHEAD CAMERA → QWEN3-VL → BOUNDING BOXES</strong>
+          <strong className="tracking-tight">{simulated ? 'OVERHEAD CAMERA · SIMULATED DETECTIONS' : 'OVERHEAD CAMERA → QWEN3-VL → BOUNDING BOXES'}</strong>
           <span
             className={`border px-1.5 py-0.5 text-[10px] font-bold ${
               backendHealth.qwenState === 'ready'
@@ -799,14 +849,14 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setTab('input_frame')}
+              hidden={simulated} onClick={() => setTab('input_frame')}
               className={`border-l border-ink px-2 py-1 ${tab === 'input_frame' ? 'bg-slatefloor text-signal' : 'bg-white hover:bg-black/5'}`}
             >
               Qwen Input Frame + BBox
             </button>
             <button
               type="button"
-              onClick={() => setTab('prop_triage')}
+              hidden={simulated} onClick={() => setTab('prop_triage')}
               className={`border-l border-ink px-2 py-1 ${tab === 'prop_triage' ? 'bg-slatefloor text-signal' : 'bg-white hover:bg-black/5'}`}
             >
               Prop Triage
@@ -844,11 +894,11 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
                 {scanning ? 'Scanning…' : 'Scan Prop'}
               </button>
             </>
-          ) : (
+          ) : simulated ? <span className="px-2 text-xs font-bold">Live simulation · AI off</span> : (
             <>
               <button
                 type="button"
-                onClick={() => setAutoScan((v) => !v)}
+                onClick={() => setAutoScan(!autoScan)}
                 disabled={!backendHealth.online || !selectedDevice}
                 className={`swiss-btn flex items-center gap-1 px-2 py-1 font-mono text-[10px] disabled:opacity-40 ${
                   autoScan ? 'bg-emerald-300 text-ink' : 'bg-white text-ink'
@@ -877,7 +927,8 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
         </div>
       )}
       {scanNotice && !scanError && (
-        <div className="mb-2 border border-emerald-700 bg-emerald-50 px-2.5 py-1 font-mono text-[10px] font-bold text-emerald-900">
+        <div className={`mb-2 border px-2.5 py-1 font-mono text-[10px] font-bold ${scanNotice.includes('FALLBACK')
+          ? 'border-amber-700 bg-amber-50 text-amber-900' : 'border-emerald-700 bg-emerald-50 text-emerald-900'}`}>
           {scanNotice}
         </div>
       )}
@@ -943,7 +994,7 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
                   <OverheadCameraRig liftType={selectedDevice.liftType} captureRef={captureRef} />
                 </Canvas>
                 {tab === 'live_top' && (
-                  <MultiBoxOverlay objects={liveOverlayObjects} hoveredIdx={hoveredObjIdx} />
+                  <MultiBoxOverlay simulated={simulated} objects={liveOverlayObjects} hoveredIdx={hoveredObjIdx} />
                 )}
               </>
             )}
@@ -981,17 +1032,18 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
           </div>
 
           {/* Right: Structured Multi-Object Detection Table + Summary + Raw JSON */}
-          <div className="min-w-[260px] flex-1 space-y-2">
+          <div className="max-h-64 min-w-[225px] flex-1 space-y-2 overflow-auto">
             {!activeScan ? (
               <div className="border border-dashed border-ink/40 bg-concrete/40 p-3 font-mono text-xs text-ink/75">
-                The live top-down camera shows exactly what the ceiling sensor sees. Click{' '}
+                {simulated ? 'Connect a player to see live rider positions and doorway status.' : autoScan ? <><strong>Automatic vision scan</strong><br/>The latest Qwen result will appear here. New frames are sampled every 8 seconds while the camera is available.</> : <>The live top-down camera shows exactly what the ceiling sensor sees. Click{' '}
                 <strong>Scan Top Camera with Qwen</strong> to capture this exact frame, send it to{' '}
-                <code>Qwen/Qwen3-VL-2B-Instruct</code>, and draw every detected bounding box directly on top of the view.
+                <code>Qwen/Qwen3-VL-2B-Instruct</code>, and draw every detected bounding box directly on top of the view.</>}
               </div>
             ) : (
               <>
                 <div className="flex flex-wrap items-center gap-3 border border-ink/25 bg-concrete/40 px-3 py-1.5 font-mono text-[11px]">
                   <span>
+                    <strong className="mr-2">F{activeScan.floor} · {new Date(activeScan.timestamp_ms).toLocaleTimeString('en-GB')}</strong>
                     PROVIDER:{' '}
                     <strong className={activeScan.provider === 'qwen' ? 'text-emerald-700' : 'text-amber-700'}>
                       {activeScan.provider.toUpperCase()}
@@ -1019,13 +1071,13 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
                     </strong>
                   </span>
                   <span>
-                    LATENCY: <strong>{activeScan.latency_ms}ms</strong>
+                    {simulated ? 'LIVE POSITIONS' : <>LATENCY: <strong>{activeScan.latency_ms}ms</strong></>}
                   </span>
                 </div>
 
                 {activeScan.summary && (
                   <div className="font-mono text-[11px] text-ink/85">
-                    <strong>Qwen Summary:</strong> {activeScan.summary}
+                    <strong>{simulated ? 'Simulation' : 'Qwen Summary'}</strong> {activeScan.summary}
                   </div>
                 )}
 
@@ -1059,7 +1111,7 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
                               </span>
                             </td>
                             <td className="px-2 py-1">[{obj.bbox_2d.join(', ')}]</td>
-                            <td className="px-2 py-1">{Math.round(obj.confidence * 100)}%</td>
+                            <td className="px-2 py-1">{simulated ? '—' : Math.round(obj.confidence * 100)+'%'}</td>
                             <td className="px-2 py-1 font-bold">+{obj.extra_clearance_cm}cm</td>
                           </tr>
                         ))}
@@ -1099,6 +1151,18 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
               </>
             )}
           </div>
+          <aside className="h-64 min-w-[300px] flex-[1.45] overflow-hidden border-2 border-ink bg-slatefloor">
+            {selectedDevice && !suspendWebGL ?
+              <PhoneMirror live={selectedDevice} /> :
+              <div className="flex h-full items-center justify-center gap-4 p-3 text-concrete">
+                {phoneLink && !suspendWebGL && <QRCodeSVG className="shrink-0" value={phoneLink} size={158} marginSize={4}/>}
+                <div className="max-w-[180px]">
+                  <div className="font-mono text-xs font-bold tracking-widest text-signal">PLAYER VIEW</div>
+                  <div className="mt-2 text-sm font-bold">{suspendWebGL ? 'Spectator open' : phoneLink ? 'Scan to join VR' : 'Waiting for a player'}</div>
+                  {phoneLink && !suspendWebGL && <div className="mt-2 text-xs">Hold the iPhone sideways and tap to enter with sound.</div>}
+                </div>
+              </div>}
+          </aside>
         </div>
       ) : scanning ? (
         <div className="flex flex-wrap items-start gap-4">

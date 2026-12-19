@@ -49,6 +49,8 @@ export type ScenarioId =
   | 's1_no_intervention'
   | 'empty_light'
   | 'vienna_door_hog'
+  | 'step_out_back'
+  | 'fragile_delivery'
   | 'trapped_exit'
   | 'two_way_exchange'
   | 'mid_ride_wheelchair'

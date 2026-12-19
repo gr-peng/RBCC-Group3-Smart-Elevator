@@ -23,7 +23,9 @@ async function run(){
       return 'granted';
     }});
   });
-  await page.goto(conf.secure,{waitUntil:'domcontentloaded'});
+  // Use a manual boarding ride for the hall walking test.
+  assert.ok((await page.request.get(conf.secure)).ok());
+  await page.goto(new URL(conf.game.replace('mission=s1','mission=clear'),conf.secure).href,{waitUntil:'domcontentloaded'});
   await page.locator('[data-stick-status]').waitFor({timeout:25000});
   const send=async(letter)=>page.keyboard.press(letter);
   const iosText=letter=>page.evaluate(data=>{

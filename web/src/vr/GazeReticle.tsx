@@ -206,7 +206,7 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
     const floorMat = floorMarkerMesh.material as THREE.ShaderMaterial;
     const mat = reticleMesh.material as THREE.ShaderMaterial;
     const blocked = !enabled || document.hidden || gs.paused || gs.restartPending ||
-      gs.phase === 'debrief' || !!gs.snapTarget || isBlocked?.();
+      gs.phase === 'debrief' || !!gs.snapTarget || gs.task?.moving || isBlocked?.();
     reticleMesh.visible = !blocked;
     if (blocked || dt > 0.4) {
       currentTargetRef.current = floorAnchorRef.current = floorPointCmRef.current = null;
@@ -252,6 +252,7 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
         let cur: THREE.Object3D | null = hit.object;
         while (cur) {
           if (cur.userData?.vrInteract && canTarget(cur, gs.playerInCabin, gs.phase === 'lobby')) {
+            if (gs.task && gs.task.action !== 'call' && cur.userData.vrInteract.rideAction !== gs.task.action) break;
             interactObj = cur;
             break;
           }
@@ -275,13 +276,14 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
         const spec = getLiftSpec(liftType);
         const [xCm, yCm] = threeToCm(floorHit.point.x, floorHit.point.z, spec);
         const lobbyStatus = gs.guidanceFrame?.lobby_status ?? 'CLEAR';
-        const canMoveLobby = !gs.playerInCabin && floorHit.kind === 'lobby' && yCm <= -18;
+        const canMoveLobby = (!gs.playerInCabin || (gs.task?.action === 'move' && gs.doorOpenProgress > .75))
+          && floorHit.kind === 'lobby' && yCm <= -18;
         const canMoveCabin =
           floorHit.kind === 'cabin' &&
           (gs.playerInCabin ||
             (gs.phase === 'doors_open' && gs.doorOpenProgress > 0.5 && lobbyStatus !== 'FULL'));
 
-        if (gs.phase !== 'debrief' && !gs.paused && (canMoveLobby || canMoveCabin)) {
+        if (gs.phase !== 'debrief' && !gs.paused && (!gs.task || gs.task.action === 'move') && (canMoveLobby || canMoveCabin)) {
           FLOOR_ANCHOR_TMP.set(floorHit.point.x, 0.014, floorHit.point.z);
           floorMarkerMesh.position.copy(FLOOR_ANCHOR_TMP);
           floorMarkerMesh.visible = true;

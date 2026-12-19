@@ -40,13 +40,17 @@ export interface BackendHealthSnapshot {
 export async function fetchBackendStatus(signal?: AbortSignal): Promise<BackendHealthSnapshot> {
   const checkedAt = Date.now();
   try {
-    const [healthRes, sessionsRes, detectionsRes, scansRes] = await Promise.all([
+    let [healthRes, sessionsRes, detectionsRes, scansRes] = await Promise.all([
       fetch('/api/health', { signal, cache: 'no-store' }),
       fetch('/api/sessions', { signal, cache: 'no-store' }),
       fetch('/api/ai/detections', { signal, cache: 'no-store' }),
       fetch('/api/ai/cabin-scans', { signal, cache: 'no-store' }),
     ]);
 
+    // The paired LAN gateway exposes only the game health endpoint.
+    if (healthRes.status === 404) {
+      healthRes = await fetch('/health', { signal, cache: 'no-store' });
+    }
     if (!healthRes.ok) {
       return { online: false, sessionCount: 0, sessions: [], detections: [], cabinScans: [], checkedAt };
     }

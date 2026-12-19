@@ -37,7 +37,8 @@ import { stepNpcSteering } from '../engine/npcSteering';
 import { soundEngine } from '../engine/soundEngine';
 import { sampleCvReplayRiders } from '../services/backend/mockCvReplay';
 import { params, useNetworkStore } from './useNetworkStore';
-import { missions, selectedPlayer } from '../services/backend/liveContract';
+import { guidance, missions, selectedPlayer } from '../services/backend/liveContract';
+import { InteractiveRide, isInteractive, type TaskView } from '../engine/interactiveRide';
 import { livePatch, liveAction, sendPose } from '../services/backend/liveRide';
 import type { GuidanceFrame as WireFrame } from '../../../shared/v1';
 
@@ -204,6 +205,7 @@ export function describeStopEvent(ev: MidRideStopEvent): string {
 }
 
 export interface GameStoreState {
+  task: TaskView | null;
   deviceId: string;
   deviceName: string;
   deviceMode: ClientDeviceMode;
@@ -233,6 +235,7 @@ export interface GameStoreState {
   playerYcm: number;
   playerYawRad: number;
   playerPitchRad: number;
+  playerRollRad: number;
   snapTarget: [number, number] | null;
 
   riders: RiderEntity[];
@@ -332,7 +335,7 @@ export interface GameStoreState {
   pressInteriorFloor: (floor: number) => void;
   pressDoorControl: (action: 'open' | 'close') => void;
   movePlayer: (dxCm: number, dyCm: number) => void;
-  setPlayerPose: (xCm: number, yCm: number, yawRad?: number, pitchRad?: number) => void;
+  setPlayerPose: (xCm: number, yCm: number, yawRad?: number, pitchRad?: number, rollRad?: number) => void;
   rotatePlayerLook: (dYaw: number, dPitch: number) => void;
   snapPlayerToSpot: () => void;
   gazeMoveTo: (xCm: number, yCm: number) => void;
@@ -365,6 +368,16 @@ export interface GameStoreState {
 /** Pure: what the player should do next, derived from the current state. */
 export function deriveNextAction(s: GameStoreState): NextActionKind {
   if (s.paused) return 'paused';
+  if (s.task && s.phase !== 'debrief') {
+    if (s.task.moving) return 'gliding';
+    switch (s.task.action) {
+      case 'call': return 'call';
+      case 'press': return 'press';
+      case 'rotate':
+      case 'move': return 'shift';
+      default: return 'watch';
+    }
+  }
   switch (s.phase) {
     case 'lobby':
       return 'call';
@@ -470,6 +483,47 @@ export const useGameStore = create<GameStoreState>((set, get) => {
   ];
   const initialAdapter = useNetworkStore.getState().adapter;
   const live = useNetworkStore.getState().live;
+  let interactive: InteractiveRide | undefined;
+  const publishRide = () => {
+    const ride = interactive;
+    if (!ride) return;
+    const s = get();
+    const task = ride.view();
+    const phase = task.action === 'call' ? 'lobby' : task.action === 'arrive' ? 'pre_arrival' :
+      task.action === 'travel' ? 'riding' : task.action === 'done' ? 'debrief' : 'doors_open';
+    if (s.phase !== phase && phase === 'doors_open') soundEngine.playDoorSlide();
+    if (task.hit && !s.task?.hit) {
+      soundEngine.playButtonClick();
+      if (typeof navigator !== 'undefined') navigator.vibrate?.(45);
+    }
+    const [x,y] = ride.xy;
+    const pressed = ride.index > ride.pressIndex;
+    const patch: Partial<GameStoreState> = {
+      task, phase, currentFloor: ride.floor, elevatorVisualFloor: ride.floor,
+      playerXcm: x, playerYcm: y, playerInCabin: y >= 0, riders: ride.people,
+      doorOpenProgress: ride.door, spaceScore: task.score,
+      preArrivalSec: phase === 'pre_arrival' ? Math.max(0,2-ride.seconds) : 0,
+    };
+    if (pressed && !s.pressedFloors.length) patch.pressedFloors = [1];
+    // Only a completed step should sound. Live frames repeat the same step
+    // throughout walking, waiting and turning.
+    if (s.task && task.index === s.task.index + 1 && task.action !== 'done') {
+      if (s.task.action === 'move') {
+        soundEngine.playSpotConfirm();
+        patch.spotConfirmNonce = s.spotConfirmNonce + 1;
+      } else if (task.action === 'move' && (s.task.action === 'exit' || s.task.action === 'rotate')) {
+        soundEngine.playSoftShiftCue();
+      }
+    }
+    if (phase === 'debrief' && !s.debrief) {
+      patch.debrief = {
+        headline: task.label, summary: (task.delivery ? 'Model contacts · '+task.bumps+'   ' : '') +
+          'Extra wait · '+task.delay+'s', space_score: task.score, is_sample: false,
+        baseline_delta_spacing_cm: 0, baseline_delta_boarding_pct: 0, shift_cm: 0,
+      };
+    }
+    if ((Object.keys(patch) as (keyof GameStoreState)[]).some(k => patch[k] !== s[k])) set(patch);
+  };
   const initialGuidance = live ? null : initialAdapter.solveFrame({
     liftType: initialScenario.lift_type,
     riders: initialRiders,
@@ -529,6 +583,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     if (!live) return;
     const s = get();
     if (s.phase === 'debrief') return;
+    if (interactive) {
+      interactive.receive(f, guidance(f).riders);
+      return publishRide();
+    }
     const patch = livePatch(s, f);
     if (f.riders.some(r => r.id === 'player')) live.awaitingPose = false;
     if (f.phase === 'select_floor' && live.pendingFloor !== undefined) {
@@ -1630,6 +1688,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
   return {
     deviceId: devId,
+    task: null,
     deviceName: defaultDeviceLabel('desktop-3d'),
     deviceMode: 'desktop-3d',
     fps: 60,
@@ -1658,6 +1717,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     playerYcm: spawn.y_cm,
     playerYawRad: 0,
     playerPitchRad: -0.05,
+    playerRollRad: 0,
     snapTarget: null,
 
     riders: initialRiders,
@@ -1877,8 +1937,12 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
       const s = get();
       const spec = getLiftSpec(scenario.lift_type);
+      interactive = isInteractive(scenario.id) ? new InteractiveRide(scenario.id, live ? event => {
+        const state = get();
+        live.send({ ...event, yaw_rad: state.playerYawRad, pitch_rad: state.playerPitchRad });
+      } : undefined) : undefined;
       const startsInCabin = Boolean(scenario.starts_in_cabin);
-      const spawnPos = startsInCabin
+      const spawnPos = interactive ? { x_cm: interactive.xy[0], y_cm: interactive.xy[1] } : startsInCabin
         ? {
             x_cm: scenario.player_spawn_cm?.[0] ?? Math.round(spec.width_cm * 0.5),
             y_cm: scenario.player_spawn_cm?.[1] ?? Math.round(spec.depth_cm * 0.78),
@@ -1909,9 +1973,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
       set({
         scenario,
+        task: interactive?.view() ?? null,
         liftType: scenario.lift_type,
         complianceRate: live ? scenario.recommended_compliance : s.complianceRate,
-        guidanceFrame: live ? null : s.guidanceFrame,
+        guidanceFrame: live || interactive ? null : s.guidanceFrame,
         cameraMode: nextCamMode,
         phase: startsInCabin ? 'riding' : 'lobby',
         currentFloor: scenario.start_floor,
@@ -1928,6 +1993,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         playerYcm: spawnPos.y_cm,
         playerYawRad: doorFacingYaw(spec, spawnPos.x_cm, spawnPos.y_cm),
         playerPitchRad: -0.04,
+        playerRollRad: 0,
         snapTarget: null,
         snapQueue: [],
         snapIsSpot: false,
@@ -2003,6 +2069,11 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       const state = get();
       if (state.phase !== 'lobby') return;
       soundEngine.playButtonClick();
+      if (interactive) {
+        if (state.restartPending || (live && !live.call('commuter', state.guidanceEnabled, 1))) return;
+        interactive.call();
+        return publishRide();
+      }
       const req = reqOverride ?? state.hallRequestSelected ?? personaToHallRequest(state.playerPersona);
       if (live) {
         if (state.restartPending || useNetworkStore.getState().connectionStatus === 'disconnected') return;
@@ -2066,7 +2137,12 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     pressInteriorFloor: (floor) => {
       track('action');
       const state = get();
+      if (interactive && (floor !== 1 || interactive.stage?.action !== 'press')) return;
       soundEngine.playButtonClick();
+      if (interactive) {
+        interactive.confirm();
+        return publishRide();
+      }
       if (live) return liveAction(live, state, set, floor);
       if (!state.pressedFloors.includes(floor)) {
         set({ pressedFloors: [...state.pressedFloors, floor], targetFloor: floor });
@@ -2097,6 +2173,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     pressDoorControl: (action) => {
+      if (interactive) return;
       track('action');
       const state = get();
       soundEngine.playButtonClick();
@@ -2137,6 +2214,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       const state = get();
       if (state.paused || state.phase === 'debrief') return;
       track('action');
+      if (interactive) {
+        interactive.walk(dxCm,dyCm);
+        return publishRide();
+      }
       const spec = getLiftSpec(state.liftType);
 
       let nx = state.playerXcm + dxCm;
@@ -2223,13 +2304,14 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
     },
 
-    setPlayerPose: (xCm, yCm, yawRad, pitchRad) => {
+    setPlayerPose: (xCm, yCm, yawRad, pitchRad, rollRad) => {
       set((s) => ({
         playerXcm: xCm,
         playerYcm: yCm,
         playerInCabin: live ? s.playerInCabin : yCm >= 10,
         playerYawRad: yawRad ?? s.playerYawRad,
         playerPitchRad: pitchRad ?? s.playerPitchRad,
+        playerRollRad: rollRad ?? s.playerRollRad,
       }));
     },
 
@@ -2248,6 +2330,12 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       if (state.phase === 'lobby') {
         state.callLift();
         return;
+      }
+      if (interactive) {
+        if (state.paused || state.restartPending) return;
+        if (interactive.stage?.action === 'rotate') soundEngine.playButtonClick();
+        interactive.confirm();
+        return publishRide();
       }
       if (state.phase === 'debrief') return;
       const frame = state.guidanceFrame;
@@ -2276,6 +2364,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       track('action');
       const state = get();
       if (state.paused || state.restartPending || state.snapTarget || state.phase === 'debrief') return;
+      if (interactive) {
+        interactive.glide([xCm,yCm]);
+        return publishRide();
+      }
       const spec = getLiftSpec(state.liftType);
 
       if (live) {
@@ -2359,7 +2451,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     recomputeGuidance: () => {
-      if (live) return;
+      if (live || interactive) return;
       const state = get();
       const { adapter, inputMode, setLastLatency } = useNetworkStore.getState();
 
@@ -2430,6 +2522,12 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       const state = get();
       if (state.paused || (live && (state.restartPending || useNetworkStore.getState().connectionStatus !== 'live_sim'))) return;
       const clampedDt = Math.min(0.08, Math.max(0.001, dt));
+      if (interactive) {
+        interactive.tick(clampedDt);
+        publishRide();
+        if (get().phase === 'debrief') stepLoop(clampedDt);
+        return;
+      }
       simulatePhase(clampedDt);
       stepLoop(clampedDt);
     },
@@ -2652,6 +2750,12 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         playerYcm: Math.round(s.playerYcm),
         playerYawRad: Math.round(s.playerYawRad * 1000) / 1000,
         playerPitchRad: Math.round(s.playerPitchRad * 1000) / 1000,
+        playerRollRad: s.gyroActive ? Math.round(s.playerRollRad * 1000) / 1000 : 0,
+        runNumber: s.runNumber,
+        hallRequestSelected: s.hallRequestSelected,
+        pressedFloors: s.pressedFloors,
+        task: s.task,
+        einkSubtitle: s.scenario.vlm_tags?.[0]?.quiet_lobby_cue,
         playerEyeHeightM: ARCHETYPE_SPECS[arch].eye_height_m,
         spaceScore: s.spaceScore,
         riders: s.riders,

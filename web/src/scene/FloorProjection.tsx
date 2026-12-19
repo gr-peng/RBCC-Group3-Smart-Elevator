@@ -568,6 +568,7 @@ export const FloorProjection: React.FC<FloorProjectionProps> = React.memo(({
               ]}
               userData={{
                 vrInteract: {
+                  rideAction: 'move',
                   label: `Step Into ${incomingSpot.label}`,
                   onTrigger: () => onClickSpot?.(),
                 },

@@ -78,8 +78,8 @@ describe('FastAPI v1 → Space Matters', () => {
       .toMatchObject({ persona: 'family', scenario_id: 7, seed: 42 });
   });
 
-  it('preserves the six live mission ids even with reused v1 case numbers', () => {
-    expect(new Set(missions.map(m => m.id)).size).toBe(6);
+  it('preserves the eight live mission ids even with reused v1 case numbers', () => {
+    expect(new Set(missions.map(m => m.id)).size).toBe(8);
     for (const m of missions) {
       const config = scenarioConfig({
         mission: m.id, milestone_tag: m.tag, scenario_id: 1, riders: [], persona: 'comfort',
@@ -101,8 +101,8 @@ describe('FastAPI v1 → Space Matters', () => {
     }
   });
 
-  it('maps all 14 SCENARIO_CATALOG scenarios cleanly with milestone tags and pass-by animation', () => {
-    expect(SCENARIO_CATALOG).toHaveLength(14);
+  it('maps all 16 SCENARIO_CATALOG scenarios cleanly with milestone tags and pass-by animation', () => {
+    expect(SCENARIO_CATALOG).toHaveLength(16);
     for (const def of SCENARIO_CATALOG) {
       const caseIdx = cases.indexOf(def.id);
       const missionEntry = missions.find((m) => m.id === def.id);

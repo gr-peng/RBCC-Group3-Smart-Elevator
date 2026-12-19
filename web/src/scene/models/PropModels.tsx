@@ -166,7 +166,7 @@ const PolycarbonateSuitcase: React.FC<{
  * elevated skybridge, warm illuminated atrium strip, tiny geometric scale trees,
  * and a crisp corner-framed clear acrylic showcase cover.
  */
-const HkustScaleModel: React.FC<{
+export const HkustScaleModel: React.FC<{
   isMoving: boolean;
   speedRef?: React.MutableRefObject<number>;
 }> = ({ isMoving, speedRef }) => {

@@ -291,7 +291,7 @@ describe('Team Milestone Scenarios (S1, S2.1, S2.2, S3)', () => {
     expect(elderCrossedIntoLobby).toBe(true);
   });
 
-  it('Scenario 14 JEV Stop: waiting wheelchair spawns visibly outside doors before rolling smoothly into cabin', async () => {
+  it('Scenario 16 JEV Stop: waiting wheelchair spawns visibly outside doors before rolling smoothly into cabin', async () => {
     await useGameStore.getState().startNewRun({
       scenarioId: 'jev_adaptive_75',
       liftType: 'standard',
@@ -325,9 +325,9 @@ describe('Team Milestone Scenarios (S1, S2.1, S2.2, S3)', () => {
     expect(sawWheelchairInCabin).toBe(true);
   });
 
-  it('Shuffled playlist covers all 14 unique scenarios per cycle without back-to-back repeats', () => {
+  it('Shuffled playlist covers all 16 unique scenarios per cycle without back-to-back repeats', () => {
     const total = SCENARIO_CATALOG.length;
-    expect(total).toBe(14);
+    expect(total).toBe(16);
 
     let queue: ReturnType<typeof advanceScenarioPlaylist>['nextQueue'] = [];
     let recentLifts: ('compact' | 'standard' | 'large' | 'huge')[] = [];
@@ -345,7 +345,7 @@ describe('Team Milestone Scenarios (S1, S2.1, S2.2, S3)', () => {
     expect(new Set(cycle1).size).toBe(total);
     expect(queue).toHaveLength(0);
 
-    // 15th step reshuffles cleanly and never repeats the 14th scenario back-to-back
+    // 17th step reshuffles cleanly and never repeats the 16th scenario back-to-back
     const nextCycleStart = advanceScenarioPlaylist(queue, recentLifts, last);
     expect(nextCycleStart.scenarioId).not.toBe(last);
     expect(nextCycleStart.nextQueue).toHaveLength(total - 1);

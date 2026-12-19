@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Glasses } from 'lucide-react';
 import { direction, listenRemote, type Bindings, type PhoneInput } from '../vr/shinecon';
 import { useNetworkStore } from '../store/useNetworkStore';
+import { soundEngine } from '../engine/soundEngine';
 
 interface Props {
   laptop: {status: string; start: React.MutableRefObject<(() => void) | null>} | null;
@@ -33,6 +34,7 @@ export function PhoneStart({phone, bindings, onStart, laptop}: Props) {
     const launch = () => {
       if (busy) return;
       busy = true;
+      soundEngine.testSound();
       setStarting(true);
       start.current();
     };
@@ -71,12 +73,12 @@ export function PhoneStart({phone, bindings, onStart, laptop}: Props) {
           <strong data-stick-status="" className="text-signal">{stick || 'Test walking'}</strong>
         </span>
         <span className="mt-2 flex items-center justify-center gap-3 border border-ink bg-signal px-2 py-3 font-bold">
-          <Glasses size={22}/>{starting ? 'Starting…' : '← Flick either way to enter VR →'}
+          <Glasses size={22}/>{starting ? 'Starting…' : 'Tap to enter VR with sound'}
         </span>
         <span className="mt-3 block text-xs leading-relaxed">{window.isSecureContext
           ? 'Tap once to allow motion and orientation.'
           : 'For motion, scan the Head tracking code on your PC.'}</span>
-        <span className="block text-xs leading-relaxed text-ink/70">Hold left or right for 5s to choose a ride. Two-finger tap for settings. {laptop?.status==='linked' ? 'Keyboard linked.' : ''}</span>
+        <span className="block text-xs leading-relaxed text-ink/70">Flick left or right to confirm. Two-finger tap for settings and sound. {laptop?.status==='linked' ? 'Keyboard linked.' : ''}</span>
       </span>
     </button>
   );

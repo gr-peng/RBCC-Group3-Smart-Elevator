@@ -3,11 +3,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas } from '@react-three/fiber';
 import { createXRStore, XR } from '@react-three/xr';
 import { Compass, Crosshair, LogOut, Sliders, Volume2, VolumeX } from 'lucide-react';
-import { useGameStore } from '../store/useGameStore';
+import { SceneRecovery } from '../scene/SceneRecovery';
+import { deriveNextAction, useGameStore } from '../store/useGameStore';
 import { getScenarioDefinition } from '../engine/scenarioGenerator';
 import { soundEngine } from '../engine/soundEngine';
 import { useElevatorAudio } from '../engine/useElevatorAudio';
 import { ElevatorWorld } from '../scene/ElevatorWorld';
+import { DeliveryModel, taskSpot } from '../scene/DeliveryModel';
 import { CameraRig } from '../scene/CameraRig';
 import {
   CardboardStereoRig,
@@ -64,9 +66,25 @@ export const VrGamePage: React.FC = () => {
   const {view, index: rideIndex, nextIndex, side, confirm, choosing, gazeBlocked, gazeTriggered} =
     useVrRides(manual, showStereoHud);
   const vrGazeActive = launchedMode === 'stereo' || launchedMode === 'webxr';
-  const pauseGaze = () => showStereoHud || (manual && (gazeBlocked() ||
+  // Only the initial phone launch boards automatically. A replay from the
+  // picker still allows practicing the hall call and walking in by hand.
+  const [entryRun] = useState(() => useGameStore.getState().runNumber);
+  const boarding = useGameStore(s => iphone && manual && s.runNumber === entryRun &&
+    s.scenario.id === 'vienna_door_hog' && !s.playerInCabin &&
+    (s.phase === 'lobby' || s.phase === 'pre_arrival' || s.phase === 'doors_open'));
+  const readyToBoard = useGameStore(s => !s.restartPending && !s.paused &&
+    (s.phase === 'lobby' || (s.doorOpenProgress > .85 && deriveNextAction(s) === 'glide' &&
+      s.guidanceFrame?.lobby_status === 'CLEAR')));
+  useEffect(() => {
+    if (!boarding || !readyToBoard || showStereoHud || view.choice !== null) return;
+    const s = useGameStore.getState();
+    if (s.phase === 'lobby') s.callLift();
+    else if (!s.snapTarget && !s.playerInCabin) s.snapPlayerToSpot();
+  }, [boarding, readyToBoard, showStereoHud, view.choice]);
+  const pauseGaze = () => boarding || showStereoHud || (manual && (gazeBlocked() ||
     Math.hypot(remoteMoveRef.current.x, remoteMoveRef.current.y) > 0.05));
   const next = useNextAction('touch');
+  const task = useGameStore(s => s.task);
   const runCommand = useCallback((command?: Command) => {
     const s = useGameStore.getState();
     if (command === 'next') confirm();
@@ -83,7 +101,7 @@ export const VrGamePage: React.FC = () => {
   const direct = Boolean(phone && manual);
   const lost = !phone && manual && laptop && laptop.status !== 'linked';
   const confirmLabel = phone ? 'Flick left or right' : 'Trigger';
-  const stereoLabel = lost ? 'Laptop link lost · reconnecting' :
+  const stereoLabel = boarding ? null : lost ? 'Laptop link lost · reconnecting' :
     manual && next.actionable ? `${confirmLabel} · ${next.title}` : null;
   const xrStore = useMemo(() => createXRStore(), []);
   useElevatorAudio();
@@ -96,7 +114,7 @@ export const VrGamePage: React.FC = () => {
       : launchedMode === 'stereo'
         ? 'mobile-vr-stereo'
         : 'mobile-touch';
-  const { adminWatching, publishPreview } = usePlayerFleetSync(syncMode);
+
 
   const liftType = useGameStore((s) => s.liftType);
   const phase = useGameStore((s) => s.phase);
@@ -122,6 +140,27 @@ export const VrGamePage: React.FC = () => {
   const debriefAutoRestartSec = useGameStore((s) => s.debriefAutoRestartSec);
   const autoLoopEnabled = useGameStore((s) => s.autoLoopEnabled);
   const operatorToast = useGameStore((s) => s.operatorToast);
+
+  const stickCue = direct && next.actionable && task && phase !== 'debrief'
+    ? 'Flick stick left or right' : null;
+  const [audioRunning, setAudioRunning] = useState(false);
+  useEffect(() => {
+    if (!vrGazeActive) return;
+    const update = () => setAudioRunning(soundEngine.running);
+    update();
+    const timer = window.setInterval(update, 750);
+    return () => window.clearInterval(timer);
+  }, [vrGazeActive, muted]);
+  const choosingRide = view.choice !== null ? rides[view.choice] : null;
+  const { adminWatching, publishPreview } = usePlayerFleetSync(syncMode, vrGazeActive ? {
+    title: showStereoHud ? 'Headset settings' : choosingRide ? 'Choose ride · ' + choosingRide.shortName :
+      phase === 'debrief' ? 'Ride complete · ' + spaceScore + ' PTS' :
+      task?.hit ? 'Model bumped · −5' : task?.label ?? stereoLabel,
+    detail: choosingRide ? choosingRide.hook : phase === 'debrief' ?
+      'Next in ' + (view.seconds || 10) + 's · ' + rides[nextIndex].shortName : stickCue ?? stickLabel,
+    gaze: gaze.targetLabel, progress: gaze.progress, fov: optics.vrFov,
+    audio: muted ? 'muted' : audioRunning ? 'running' : 'waiting',
+  } : undefined);
 
   const selectHallRequest = useGameStore((s) => s.selectHallRequest);
   const callLift = useGameStore((s) => s.callLift);
@@ -289,13 +328,13 @@ export const VrGamePage: React.FC = () => {
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-black">
-      {/* Mobile VR performance guardrail: clamp dpr to [1, 1.25] & disable preserveDrawingBuffer */}
+      <SceneRecovery>
       <Canvas
         data-remote-scene=""
         dpr={[1, 1.25]}
         camera={{ fov: 72, near: 0.08, far: 50 }}
         gl={{
-          antialias: true,
+          antialias: !iphone,
           preserveDrawingBuffer: false,
           powerPreference: 'high-performance',
           stencil: false,
@@ -318,7 +357,7 @@ export const VrGamePage: React.FC = () => {
             playerYawRad={0}
             riders={riders}
             shiftAssignments={guidanceFrame?.shift_assignments ?? []}
-            incomingSpot={guidanceFrame?.incoming_spot ?? null}
+            incomingSpot={task ? taskSpot(task) : guidanceFrame?.incoming_spot ?? null}
             clearCorridorPoly={guidanceFrame?.clear_corridor_poly ?? []}
             exitCorridorPoly={guidanceFrame?.exit_corridor_poly}
             einkSubtitle={scenarioSubtitle}
@@ -330,13 +369,14 @@ export const VrGamePage: React.FC = () => {
             transomCarFloor={transomCarFloor ?? currentFloor}
             playerInCabin={playerInCabin}
             einkPassByMode={animateShaftPassby}
-            vrGazeActive={vrGazeActive}
+            vrGazeActive={vrGazeActive && !task}
             onSelectHallRequest={selectHallRequest}
             onPressHallCall={handlePressHallCall}
             onPressInteriorFloor={pressInteriorFloor}
             onPressDoorControl={pressDoorControl}
             onClickSpot={snapPlayerToSpot}
           />
+          {task?.delivery && <DeliveryModel task={task} />}
           <CameraRig
             inputEnabled={Boolean(launchedMode)}
             remoteMoveRef={manual ? remoteMoveRef : undefined}
@@ -363,6 +403,7 @@ export const VrGamePage: React.FC = () => {
           />
         </XR>
       </Canvas>
+      </SceneRecovery>
       {manual && (!viaLaptop || phone) && !(phone && showStereoHud) && (
         <button type="button" data-remote-scene="" aria-label="Confirm ride action"
           className="fixed inset-0 z-10 h-full w-full touch-none bg-transparent outline-none"
@@ -393,6 +434,12 @@ export const VrGamePage: React.FC = () => {
       {launchedMode === 'stereo' && (
         <>
           <div className="pointer-events-none fixed inset-y-0 left-1/2 z-30 w-[2px] -translate-x-1/2 bg-white/10" />
+          {direct && !showStereoHud && !muted && !audioRunning && soundEngine.supported && (
+            <button type="button" onClick={() => soundEngine.testSound()}
+              className="fixed inset-x-0 bottom-3 z-40 mx-auto w-fit border border-signal bg-slatefloor px-3 py-2 text-xs font-bold text-signal">
+              Tap to enable sound
+            </button>
+          )}
           {!showStereoHud && (
             <div className="pointer-events-none fixed inset-0 z-30 grid grid-cols-2 items-center text-center text-concrete">
               {[0, 1].map(eye => (
@@ -413,16 +460,6 @@ export const VrGamePage: React.FC = () => {
                       </div>
                       <div className="mt-0.5 text-[10px]">Flick left or right to browse</div>
                     </div>
-                  ) : view.held && view.progress > 0.09 ? (
-                    <div data-ride-hold="" className="w-full max-w-[216px] border border-signal bg-slatefloor/95 px-3 py-2">
-                      <div className="text-xs font-bold text-signal">
-                        {view.held < 0 ? '←' : '→'} Hold to choose a ride
-                      </div>
-                      <div className="my-1.5 h-1 bg-white/20">
-                        <div className="h-full bg-signal" style={{width: (view.progress * 100) + '%'}} />
-                      </div>
-                      <div className="font-mono text-[10px]">{(view.progress * 5).toFixed(1)} / 5 s</div>
-                    </div>
                   ) : phase === 'debrief' ? (
                     <div data-ride-end="" className="w-full max-w-[250px] border border-signal bg-slatefloor/95 p-3">
                       <div className="font-mono text-[10px] font-bold tracking-wider text-signal">
@@ -430,6 +467,7 @@ export const VrGamePage: React.FC = () => {
                       </div>
                       <div className="my-1 text-3xl font-bold leading-none text-signal tabular-nums">{spaceScore}</div>
                       <div className="text-[11px] font-bold leading-snug">{debrief?.headline ?? scenarioDef.takeaway}</div>
+                      {task && <div className="mt-1 font-mono text-[10px] text-concrete">{debrief?.summary}</div>}
                       {manual ? (
                         <div className="mt-2 border-t border-white/20 pt-2">
                           <div className="text-xs font-bold text-signal">Next in {view.seconds || 10}s · {rides[nextIndex].shortName}</div>
@@ -438,8 +476,9 @@ export const VrGamePage: React.FC = () => {
                       ) : autoLoopEnabled && <div className="mt-2 text-xs">Next ride in {Math.max(1,Math.ceil(debriefAutoRestartSec))}s</div>}
                     </div>
                   ) : (
-                    <div className={`flex w-full flex-col items-center gap-1.5 ${(receivingGyro || gaze.targetLabel || !manual) ? 'absolute top-full mt-5' : ''}`}>
-                      {gaze.targetLabel && (
+                    <div className={`flex w-full flex-col items-center gap-1.5 ${task && gaze.targetLabel ? 'absolute bottom-full mb-5' :
+                      (receivingGyro || gaze.targetLabel || !manual) ? 'absolute top-full mt-5' : ''}`}>
+                      {gaze.targetLabel && !task && (
                         <div data-gaze-target="" className="min-w-[128px] border border-signal bg-slatefloor/90 px-2 py-1 text-[11px] font-bold text-signal">
                           {gaze.targetLabel}
                           <div className="mt-1 h-0.5 bg-white/25">
@@ -455,7 +494,29 @@ export const VrGamePage: React.FC = () => {
                           </div>}
                         </div>
                       )}
-                      {stereoLabel && (
+                      {task ? (
+                        <div data-ride-prompt="" data-step={task.index} data-action={task.action}
+                          data-ready={next.actionable ? 'yes' : 'no'} data-score={task.score}
+                          className={`max-w-[242px] border bg-slatefloor/95 px-3 py-1.5 text-center leading-tight ${task.hit ? 'border-red-400' : 'border-black'}`}>
+                          <div className="text-[12px] font-bold text-signal">
+                            <span className="mr-1 font-mono text-[10px] text-concrete">F{currentFloor}</span>
+                            {task.hit ? 'Model bumped · −5' : task.label}
+                          </div>
+                          {gaze.targetLabel ? <div className="mt-1">
+                            <div data-gaze-target="" className="text-[10px] text-concrete">{gaze.targetLabel}</div>
+                            <div className="mt-1 h-0.5 bg-white/25">
+                              <div className="h-full bg-signal" style={{width:(gaze.progress*100)+'%'}} />
+                            </div>
+                          </div> : next.actionable ? <div className="mt-0.5 text-[10px] text-concrete">
+                            {task.action === 'move' ? 'Walk or gaze at the ring' : task.action === 'rotate' ? 'Look down at the model' :
+                              task.action === 'call' ? 'Look at the call button' : 'Look at button 1'}
+                            {manual && !phone && ' · Trigger'}
+                          </div> : <div className="font-mono text-[10px] text-concrete">
+                            {task.score} PTS{task.bumps > 0 ? ' · Contacts '+task.bumps : ''}
+                          </div>}
+                          {stickCue && <div data-stick-cue="" className="mt-1 text-[11px] font-bold text-signal">← {stickCue} →</div>}
+                        </div>
+                      ) : stereoLabel && (
                         <div data-ride-prompt="" className="border border-black bg-slatefloor/90 px-2.5 py-1 font-mono text-[11px] font-bold leading-tight text-signal">
                           {stereoLabel}
                         </div>
@@ -496,7 +557,8 @@ export const VrGamePage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    soundEngine.muted = !muted;
+                    if (muted) soundEngine.testSound();
+                    else soundEngine.muted = true;
                   }}
                   aria-pressed={muted}
                   className={`sm-btn flex items-center gap-1 border border-ink px-2 py-1 font-mono text-[10px] font-bold ${
@@ -506,6 +568,10 @@ export const VrGamePage: React.FC = () => {
                 >
                   {muted ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
                   {muted ? 'SFX OFF' : 'SFX ON'}
+                </button>
+                <button type="button" onClick={() => soundEngine.testSound()}
+                  className="sm-btn border border-ink bg-signal px-2 py-1 font-mono text-[10px] font-bold text-ink">
+                  TEST SOUND
                 </button>
                 <button
                   type="button"
