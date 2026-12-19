@@ -76,6 +76,8 @@ export const VrGamePage: React.FC = () => {
   const next = useNextAction(vrGazeActive ? 'gaze' : 'touch');
   const task = useGameStore(s => s.task);
   const stereoLabel = !boarding && next.actionable && next.kind !== 'restart' ? next.title : null;
+  const buttonHint = next.kind === 'call' ? 'CALL below the icons' :
+    next.kind === 'press' ? '1 on the side panel' : null;
   const xrStore = useMemo(() => createXRStore(), []);
   useElevatorAudio();
 
@@ -424,15 +426,17 @@ export const VrGamePage: React.FC = () => {
                               <div className="h-full bg-signal" style={{width:(gaze.progress*100)+'%'}} />
                             </div>
                           </div> : next.actionable ? <div className="mt-0.5 text-[10px] text-concrete">
-                            {task.action === 'move' ? 'Gaze at the ring' : task.action === 'rotate' ? 'Look down at the model' :
-                              task.action === 'call' ? 'Find CALL' : 'Find the glowing 1'} · Hold 1s
+                            {buttonHint ?? (task.action === 'move' ? 'Gaze at the ring' : 'Look down at the model')} · Hold 1s
                           </div> : <div className="font-mono text-[10px] text-concrete">
                             {task.score} PTS{task.bumps > 0 ? ' · Contacts '+task.bumps : ''}
                           </div>}
                         </div>
                       ) : stereoLabel && !gaze.targetLabel && (
-                        <div data-ride-prompt="" className="border border-black bg-slatefloor/90 px-2.5 py-1 font-mono text-[11px] font-bold leading-tight text-signal">
-                          {stereoLabel} · Hold 1s
+                        <div data-ride-prompt="" className="border border-black bg-slatefloor/90 px-2.5 py-1 text-xs font-bold leading-tight text-signal">
+                          {stereoLabel}
+                          <div className="mt-0.5 text-[10px] text-concrete">
+                            {buttonHint && buttonHint + ' · '}Hold 1s
+                          </div>
                         </div>
                       )}
                       {iphone && !receivingGyro &&

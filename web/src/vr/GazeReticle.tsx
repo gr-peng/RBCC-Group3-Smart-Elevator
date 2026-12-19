@@ -69,7 +69,22 @@ function makeGuide() {
   ink.color.set('#111318');
   const halo = new THREE.Group();
   const arrow = new THREE.Group();
-  group.add(halo, arrow);
+  const buttonArrow = new THREE.Group();
+  group.add(halo, arrow, buttonArrow);
+  // A full shaft and dark outline stay legible against the lobby and the cabin.
+  // Draw the outline as a separate shape so the shaft has a uniform border.
+  function pointerShape(edge: number) {
+    const path = new THREE.Shape();
+    path.moveTo(0, .14 + edge);
+    path.lineTo(-.115 - edge, .008 - edge);
+    path.lineTo(-.041 - edge, .008 - edge);
+    path.lineTo(-.041 - edge, -.13 - edge);
+    path.lineTo(.041 + edge, -.13 - edge);
+    path.lineTo(.041 + edge, .008 - edge);
+    path.lineTo(.115 + edge, .008 - edge);
+    path.closePath();
+    return new THREE.ShapeGeometry(path);
+  }
   const chevron = new THREE.Shape();
   chevron.moveTo(0,.062);
   chevron.lineTo(-.075,-.02);
@@ -85,12 +100,16 @@ function makeGuide() {
     pointer.scale.setScalar(layer ? 1 : 1.35);
     ring.renderOrder = 990 + layer;
     pointer.renderOrder = 992 + layer;
+    const buttonPointer = new THREE.Mesh(pointerShape(layer ? 0 : .019), material);
+    buttonPointer.renderOrder = 992 + layer;
+    buttonArrow.add(buttonPointer);
     halo.add(ring);
     arrow.add(pointer);
   }
   group.visible = false;
-  return {group, arrow, halo, dispose() {
+  return {group, arrow, buttonArrow, halo, dispose() {
     shape.dispose();
+    buttonArrow.children.forEach(child => (child as THREE.Mesh).geometry.dispose());
     halo.children.forEach(child => (child as THREE.Mesh).geometry.dispose());
     ink.dispose();
     yellow.dispose();
@@ -225,14 +244,16 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
     const radius = action === 'move' ? 10 : action === 'rotate' ? 16 : 6;
     let locked = best && alignment >= Math.cos(THREE.MathUtils.degToRad(radius + (best === currentTargetRef.current ? 2 : 0)));
     if (best) {
-      const {group, halo, arrow} = guide;
+      const button = action === 'call' || action === 'press';
+      const {group, halo, arrow, buttonArrow} = guide;
       group.visible = true;
       halo.visible = alignment > .45;
       const depth = 1.35;
       const scale = depth / Math.max(.45, alignment);
       halo.position.copy(aim).multiplyScalar(scale);
       halo.scale.setScalar(scale * .115 * (1 + .07 * Math.sin(clock.elapsedTime * 5)));
-      arrow.visible = !locked;
+      arrow.visible = !button && !locked;
+      buttonArrow.visible = button;
       // Keep guidance in the central lens area. Behind the player, turn first.
       const x = alignment < 0 ? (aim.x < 0 ? -1 : 1) : aim.x;
       const y = alignment < 0 ? 0 : aim.y;
@@ -240,6 +261,21 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
       const distance = Math.min(.36, Math.hypot(x,y)*scale*.57);
       arrow.position.set(Math.cos(angle)*distance,Math.sin(angle)*distance,-depth);
       arrow.rotation.z = angle - Math.PI/2;
+      if (button) {
+        const pulse = .025 * Math.sin(clock.elapsedTime * 5);
+        if (alignment > .915) {
+          // Point up at the actual key from below, clear of the text above
+          // and the dwell progress in the center. Keep it visible until fired.
+          buttonArrow.position.copy(halo.position);
+          buttonArrow.position.y -= .345 + pulse;
+          buttonArrow.rotation.z = 0;
+        } else {
+          // A distant or off-screen button gets a head-relative turn cue.
+          const reach = Math.min(.43 + pulse, Math.hypot(x,y)*scale - .32);
+          buttonArrow.position.set(Math.cos(angle)*reach, Math.sin(angle)*reach, -depth);
+          buttonArrow.rotation.z = angle - Math.PI/2;
+        }
+      }
     }
     // A stationary head must not keep moving the player as the viewpoint moves.
     const direction = camera.getWorldDirection(floorRay.ray.direction);

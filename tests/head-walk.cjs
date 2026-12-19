@@ -48,6 +48,9 @@ async function run(){
   console.log('Initial sensor state', (await page.locator('body').innerText()).slice(0,170));
   await until(p=>p.phase==='lobby' && p.playerYawRad===0);
   await page.waitForTimeout(650);
+  const output=require('node:path').join(__dirname,'..','.vr-local');
+  assert.equal(await page.getByText(/CALL below the icons/).count(),2);
+  await page.screenshot({path:output+'/hall-guide.png'});
   await turn(90);
   await until(p=>Math.abs(p.playerYawRad-Math.PI/2)<0.02);
   const start=pose;
@@ -66,5 +69,16 @@ async function run(){
   assert.ok(Math.abs(pose.playerXcm-start.playerXcm+60)<3);
   assert.equal(pose.phase,'lobby');
   console.log('PASS stationary floor gaze moves once in the lobby');
+  // Standard cabin, CALL below the three lobby icons.
+  const dx=pose.playerXcm-159, dy=-18.5-pose.playerYcm;
+  await page.evaluate(([alpha,beta])=>window.dispatchEvent(Object.assign(
+    new Event('deviceorientation'),{alpha,beta,gamma:0})),[
+    Math.atan2(dx,dy)*180/Math.PI,
+    Math.atan2(Math.hypot(dx,dy),pose.playerEyeHeightM*100-102.2)*180/Math.PI,
+  ]);
+  await page.getByText('Call Elevator Down',{exact:true}).first().waitFor({timeout:6000});
+  await page.screenshot({path:output+'/hall-locked.png'});
+  await until(p=>p.phase!=='lobby');
+  console.log('PASS hall call by gaze');
 }
 run().catch(e=>{console.error(e.message,e.cause?.code);process.exitCode=1;}).finally(()=>browser?.close());
