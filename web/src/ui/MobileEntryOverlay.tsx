@@ -347,6 +347,22 @@ export const MobileEntryOverlay: React.FC<MobileEntryOverlayProps> = ({
                     />
                   </div>
                 </div>
+
+                <div>
+                  <div className="mb-1 flex justify-between font-mono text-[10px] font-bold">
+                    <span>Eye Separation (Gap)</span>
+                    <span>{optics.eyeSepPct}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-10}
+                    max={16}
+                    step={2}
+                    value={optics.eyeSepPct}
+                    onChange={(e) => onChangeOptics({ eyeSepPct: Number(e.target.value) })}
+                    className="sm-range"
+                  />
+                </div>
               </div>
             </div>
           )}

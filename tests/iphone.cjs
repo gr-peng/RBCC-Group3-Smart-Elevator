@@ -92,12 +92,12 @@ async function main(){
       console.log('PASS elevator sound toggle alongside VR controls');
       const wider = phone.getByRole('button',{name:'FOV +',exact:true});
       const narrower = phone.getByRole('button',{name:'FOV −',exact:true});
-      await phone.getByText('116°',{exact:true}).waitFor({timeout:4000});
-      for (let i=0;i<4;i++) await wider.click();
-      assert.deepEqual(await phone.evaluate(()=>[localStorage.getItem('sm.vr.fov'),localStorage.getItem('sm.vr.lens')]),['128','0.28']);
-      for (let i=0;i<3;i++) await narrower.click();
-      assert.equal(await phone.evaluate(()=>localStorage.getItem('sm.vr.fov')),'116');
-      console.log('FOV 116 to 128 and back, lens unchanged');
+      await phone.getByText('104°',{exact:true}).waitFor({timeout:4000});
+      for (let i=0;i<6;i++) await wider.click();
+      assert.deepEqual(await phone.evaluate(()=>[localStorage.getItem('sm.vr.fov'),localStorage.getItem('sm.vr.lens')]),['128','0.45']);
+      for (let i=0;i<6;i++) await narrower.click();
+      assert.equal(await phone.evaluate(()=>localStorage.getItem('sm.vr.fov')),'104');
+      console.log('FOV 104 to 128 and back, lens unchanged');
       await settings();
       await action.waitFor({timeout:6000});
       assert.ok(pose.playerInCabin);

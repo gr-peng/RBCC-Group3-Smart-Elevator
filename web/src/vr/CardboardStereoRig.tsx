@@ -6,8 +6,9 @@ import { useGameStore } from '../store/useGameStore';
 
 export interface VrOpticsConfig {
   ipdMm: number;        // 56..72 mm (default 64)
-  lensStrength: number; // -0.8..1.6 (default 0.28, 0 = flat SBS)
+  lensStrength: number; // -0.8..1.6 (default 0.45, 0 = flat SBS)
   vrFov: number;        // Vertical field of view, 78..128 degrees
+  eyeSepPct: number;    // -10..16 (%) horizontal screen separation of the two eyeballs (default 4)
 }
 
 interface CardboardStereoRigProps {
@@ -51,17 +52,29 @@ const DISTORT_FRAGMENT = /* glsl */ `
   uniform float uK2;
   uniform float uNorm;
   uniform float uVignette;
+  uniform float uEyeAspect;
+  uniform float uEyeScale;
+  uniform float uOffsetX;
 
   void main() {
-    vec2 uv = vUv * 2.0 - 1.0;
-    float r2 = dot(uv, uv);
+    vec2 p = (vUv * 2.0 - 1.0) - vec2(uOffsetX, 0.0);
+    vec2 circ = vec2(
+      p.x * max(1.0, uEyeAspect),
+      p.y * max(1.0, 1.0 / max(0.001, uEyeAspect))
+    ) / max(0.2, uEyeScale);
+    float r = length(circ);
+    if (r >= 1.0) {
+      gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+      return;
+    }
+    float r2 = r * r;
     float f = (1.0 + uK1 * r2 + uK2 * r2 * r2) / uNorm;
-    vec2 suv = uv * f * 0.5 + 0.5;
+    vec2 suv = circ * f * 0.5 + 0.5;
     if (suv.x <= 0.001 || suv.x >= 0.999 || suv.y <= 0.001 || suv.y >= 0.999) {
       gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
       return;
     }
-    float vig = mix(1.0, 1.0 - smoothstep(0.98, 1.12, length(uv)), uVignette);
+    float vig = mix(1.0, smoothstep(1.0, 0.88, r), uVignette);
     vec4 texel = texture2D(uTex, suv);
     gl_FragColor = vec4(texel.rgb * vig, 1.0);
     #include <tonemapping_fragment>
@@ -158,8 +171,12 @@ const StereoRenderPass: React.FC<StereoRenderPassProps> = ({
     const halfIpd = (optics.ipdMm / 1000) * 0.5;
 
     persp.fov = optics.vrFov;
-    persp.aspect = halfW / Math.max(1, h);
+    persp.aspect = target ? 1.0 : halfW / Math.max(1, h);
     persp.updateProjectionMatrix();
+
+    const offsetNdc = (optics.eyeSepPct ?? 4) / 100;
+    const eyeScale = Math.max(0.68, Math.min(0.84, 0.96 - Math.abs(offsetNdc)));
+    distPipeline.distMat.uniforms.uEyeScale.value = eyeScale;
 
     // Composite each eye before drawing the next. Reuse the color/depth
     // buffers, and keep a direct stereo path during resize and recovery.
@@ -177,6 +194,8 @@ const StereoRenderPass: React.FC<StereoRenderPassProps> = ({
           gl.autoClear = true;
           gl.render(scene, camera);
           distPipeline.distMat.uniforms.uTex.value = target.texture;
+          distPipeline.distMat.uniforms.uEyeAspect.value = width / Math.max(1, h);
+          distPipeline.distMat.uniforms.uOffsetX.value = eye === 0 ? -offsetNdc : offsetNdc;
           // Force the shared sampler to refresh for the second pass.
           distPipeline.distMat.uniformsNeedUpdate = true;
         }
@@ -322,6 +341,9 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
         uK2: { value: LENS_K2 * 0.5 },
         uNorm: { value: 1 + (LENS_K1 + LENS_K2) * 0.5 },
         uVignette: { value: 1.0 },
+        uEyeAspect: { value: 1.0 },
+        uEyeScale: { value: 0.84 },
+        uOffsetX: { value: 0.0 },
       },
       vertexShader: DISTORT_VERTEX,
       fragmentShader: DISTORT_FRAGMENT,
@@ -347,9 +369,8 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
     }
 
     const dpr = gl.getPixelRatio();
-    const tw = Math.max(64, Math.floor((size.width / 2) * dpr));
-    const th = Math.max(64, Math.floor(size.height * dpr));
-    const target = new THREE.WebGLRenderTarget(tw, th, {
+    const side = Math.max(64, Math.floor(Math.min(size.width / 2, size.height) * dpr * 1.15));
+    const target = new THREE.WebGLRenderTarget(side, side, {
       minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, samples: 0,
     });
     targetRef.current = target;
@@ -374,9 +395,7 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
     const k2 = LENS_K2 * optics.lensStrength;
     distPipeline.distMat.uniforms.uK1.value = k1;
     distPipeline.distMat.uniforms.uK2.value = k2;
-    // Cover more of the lens before the corner fade begins.
-    const radiusSquared = 1.16;
-    distPipeline.distMat.uniforms.uNorm.value = Math.max(1, 1 + k1 * radiusSquared + k2 * radiusSquared ** 2);
+    distPipeline.distMat.uniforms.uNorm.value = Math.max(1, 1 + k1 + k2);
     // Keep soft circular "fish eyeball" vignette whenever lens correction is enabled
     distPipeline.distMat.uniforms.uVignette.value = Math.abs(optics.lensStrength) > 0.02 ? 1.0 : 0.0;
   }, [optics.lensStrength, distPipeline]);

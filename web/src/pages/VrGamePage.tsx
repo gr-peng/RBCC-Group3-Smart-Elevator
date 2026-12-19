@@ -28,16 +28,18 @@ import { SpotConfirmFlash } from '../ui/SpotConfirmFlash';
 import { usePlayerFleetSync } from '../services/sync/usePlayerFleetSync';
 
 function loadSavedOptics(): VrOpticsConfig {
-  const defaults: VrOpticsConfig = { ipdMm: 64, lensStrength: 0.28, vrFov: 116 };
+  const defaults: VrOpticsConfig = { ipdMm: 64, lensStrength: 0.45, vrFov: 104, eyeSepPct: 4 };
   if (typeof window === 'undefined') return defaults;
   try {
     const lens = parseFloat(window.localStorage.getItem('sm.vr.lens') ?? '');
     const fov = parseFloat(window.localStorage.getItem('sm.vr.fov') ?? '');
     const ipd = parseFloat(window.localStorage.getItem('sm.vr.ipd') ?? '');
+    const sep = parseFloat(window.localStorage.getItem('sm.vr.sep') ?? '');
     return {
       lensStrength: Number.isFinite(lens) ? Math.max(-0.8, Math.min(1.6, lens)) : defaults.lensStrength,
       vrFov: Number.isFinite(fov) ? Math.max(78, Math.min(128, fov)) : defaults.vrFov,
       ipdMm: Number.isFinite(ipd) ? Math.max(56, Math.min(72, ipd)) : defaults.ipdMm,
+      eyeSepPct: Number.isFinite(sep) ? Math.max(-10, Math.min(16, sep)) : defaults.eyeSepPct,
     };
   } catch {
     return defaults;
@@ -252,11 +254,13 @@ export const VrGamePage: React.FC = () => {
         ),
         vrFov: Math.max(78, Math.min(128, patch.vrFov ?? prev.vrFov)),
         ipdMm: Math.max(56, Math.min(72, patch.ipdMm ?? prev.ipdMm)),
+        eyeSepPct: Math.max(-10, Math.min(16, Math.round(patch.eyeSepPct ?? prev.eyeSepPct))),
       };
       try {
         window.localStorage.setItem('sm.vr.lens', String(next.lensStrength));
         window.localStorage.setItem('sm.vr.fov', String(next.vrFov));
         window.localStorage.setItem('sm.vr.ipd', String(next.ipdMm));
+        window.localStorage.setItem('sm.vr.sep', String(next.eyeSepPct));
       } catch {
         // private browsing
       }
@@ -451,7 +455,12 @@ export const VrGamePage: React.FC = () => {
           {!showStereoHud && (
             <div className="pointer-events-none fixed inset-0 z-30 grid grid-cols-2 items-center text-center text-concrete">
               {[0, 1].map(eye => (
-                <div key={eye} data-eye={eye} className="relative mx-auto flex w-[80%] max-w-[300px] flex-col items-center gap-1.5">
+                <div
+                  key={eye}
+                  data-eye={eye}
+                  style={{ transform: `translateX(${(eye === 0 ? -1 : 1) * (optics.eyeSepPct * 0.5)}%)` }}
+                  className="relative mx-auto flex w-[80%] max-w-[300px] flex-col items-center gap-1.5"
+                >
                   {view.choice !== null ? (
                     <div data-ride-choice={view.choice} className="w-full border border-signal bg-slatefloor/95 px-3 py-3">
                       <div className="font-mono text-[10px] font-bold tracking-widest text-signal">
@@ -696,6 +705,36 @@ export const VrGamePage: React.FC = () => {
                   IPD +
                 </button>
               </div>
+
+              <div className="flex border border-black bg-slatefloor/90 text-concrete">
+                <button
+                  type="button"
+                  onClick={() => updateOptics({ eyeSepPct: optics.eyeSepPct - 2 })}
+                  className="px-2 py-1 hover:bg-signal hover:text-ink"
+                >
+                  Gap −
+                </button>
+                <span className="border-x border-white/15 px-2 py-1 text-signal">
+                  {optics.eyeSepPct}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => updateOptics({ eyeSepPct: optics.eyeSepPct + 2 })}
+                  className="px-2 py-1 hover:bg-signal hover:text-ink"
+                >
+                  Gap +
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  updateOptics({ ipdMm: 64, lensStrength: 0.45, vrFov: 104, eyeSepPct: 4 })
+                }
+                className="border border-black bg-concrete/95 px-2 py-1 text-ink hover:bg-signal"
+              >
+                Reset
+              </button>
             </div>
           )}
         </>
