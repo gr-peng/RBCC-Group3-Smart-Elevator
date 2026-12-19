@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { solveCabinGuidance } from './localSolver';
 import { LIFT_SPECS } from './liftSpecs';
-import { generateScenarioConfig } from './scenarioGenerator';
+import {
+  advanceScenarioPlaylist,
+  generateScenarioConfig,
+  SCENARIO_CATALOG,
+} from './scenarioGenerator';
 import { useGameStore } from '../store/useGameStore';
 import { FleetSimulator } from '../admin/FleetSimulator';
 
@@ -319,5 +323,31 @@ describe('Team Milestone Scenarios (S1, S2.1, S2.2, S3)', () => {
     expect(sawWheelchairWaitingLobby).toBe(true);
     expect(sawWheelchairThreshold).toBe(true);
     expect(sawWheelchairInCabin).toBe(true);
+  });
+
+  it('Shuffled playlist covers all 14 unique scenarios per cycle without back-to-back repeats', () => {
+    const total = SCENARIO_CATALOG.length;
+    expect(total).toBe(14);
+
+    let queue: ReturnType<typeof advanceScenarioPlaylist>['nextQueue'] = [];
+    let recentLifts: ('compact' | 'standard' | 'large' | 'huge')[] = [];
+    const cycle1: string[] = [];
+    let last: Parameters<typeof advanceScenarioPlaylist>[2] = undefined;
+
+    for (let i = 0; i < total; i++) {
+      const step = advanceScenarioPlaylist(queue, recentLifts, last);
+      cycle1.push(step.scenarioId);
+      queue = step.nextQueue;
+      recentLifts = [...recentLifts, step.liftType].slice(-4);
+      last = step.scenarioId;
+    }
+
+    expect(new Set(cycle1).size).toBe(total);
+    expect(queue).toHaveLength(0);
+
+    // 15th step reshuffles cleanly and never repeats the 14th scenario back-to-back
+    const nextCycleStart = advanceScenarioPlaylist(queue, recentLifts, last);
+    expect(nextCycleStart.scenarioId).not.toBe(last);
+    expect(nextCycleStart.nextQueue).toHaveLength(total - 1);
   });
 });

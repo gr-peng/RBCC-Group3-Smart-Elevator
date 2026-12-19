@@ -229,6 +229,49 @@ export function getScenarioDefinition(id: ScenarioId): ScenarioDefinition {
 }
 
 /**
+ * Fisher-Yates shuffled playlist containing every scenario in SCENARIO_CATALOG once.
+ * Guarantees no back-to-back repeat across playlist boundaries when `avoidFirst` is given.
+ */
+export function createShuffledScenarioPlaylist(avoidFirst?: ScenarioId): ScenarioId[] {
+  const list = SCENARIO_CATALOG.map((s) => s.id);
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  if (avoidFirst && list.length > 1 && list[0] === avoidFirst) {
+    const swapIdx = 1 + Math.floor(Math.random() * (list.length - 1));
+    [list[0], list[swapIdx]] = [list[swapIdx], list[0]];
+  }
+  return list;
+}
+
+/**
+ * Pops the next scenario from the shuffled playlist (refilling with a fresh shuffled
+ * deck once exhausted) and pairs it with the least-recently-used compatible lift class.
+ */
+export function advanceScenarioPlaylist(
+  queue: ScenarioId[],
+  recentLifts: LiftClassId[],
+  lastScenario?: ScenarioId,
+): { scenarioId: ScenarioId; liftType: LiftClassId; nextQueue: ScenarioId[] } {
+  const activeQueue = queue.length > 0 ? queue : createShuffledScenarioPlaylist(lastScenario);
+  const scenarioId = activeQueue[0];
+  const nextQueue = activeQueue.slice(1);
+  const def = getScenarioDefinition(scenarioId);
+
+  const lastLift = recentLifts[recentLifts.length - 1];
+  const ranked = def.liftFit
+    .map((id) => {
+      const lastIdx = recentLifts.lastIndexOf(id);
+      const recency = lastIdx === -1 ? -1 : lastIdx;
+      return { id, score: recency + Math.random() * 0.1 + (id === lastLift ? 100 : 0) };
+    })
+    .sort((a, b) => a.score - b.score);
+
+  return { scenarioId, liftType: ranked[0]?.id ?? def.defaultLiftType, nextQueue };
+}
+
+/**
  * Auto-loop picker: weighted-random scenario that never repeats the last two runs,
  * paired with the lift class (from the scenario's fit list) used least recently,
  * so consecutive booth runs always feel different.

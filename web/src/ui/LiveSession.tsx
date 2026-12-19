@@ -13,13 +13,18 @@ export function LiveSession({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   useEffect(() => {
     if (!live) return;
-    const scenarioId = missions.find(m => m.key === params.get('mission'))?.id ??
-      cases[Number(params.get('case')) - 1] ?? 'vienna_door_hog';
-    void useGameStore.getState().startNewRun({
-      scenarioId, ...(aiDemo && scenarioId === 'two_way_exchange' ?
-        showcaseRoute ? { liftType: 'large' as const, persona: 'commuter' as const } :
-        { liftType: 'standard' as const, persona: 'luggage' as const } : {}),
-    });
+    const pinnedMission = missions.find(m => m.key === params.get('mission'))?.id;
+    const pinnedCase = params.has('case') ? cases[Number(params.get('case')) - 1] : undefined;
+    const scenarioId = pinnedMission ?? pinnedCase;
+    if (scenarioId) {
+      void useGameStore.getState().startNewRun({
+        scenarioId, ...(aiDemo && scenarioId === 'two_way_exchange' ?
+          showcaseRoute ? { liftType: 'large' as const, persona: 'commuter' as const } :
+          { liftType: 'standard' as const, persona: 'luggage' as const } : {}),
+      });
+    } else {
+      void useGameStore.getState().startNewRun();
+    }
     return () => live.disconnect();
   }, [live]);
   useEffect(() => {

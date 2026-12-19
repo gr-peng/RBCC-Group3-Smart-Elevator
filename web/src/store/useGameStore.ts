@@ -27,16 +27,17 @@ import type {
   GamePhase,
 } from '../types/fleet';
 import {
+  advanceScenarioPlaylist,
   createNpcEntity,
+  createShuffledScenarioPlaylist,
   generateScenarioConfig,
-  pickLoopScenario,
   type GenerateScenarioOptions,
 } from '../engine/scenarioGenerator';
 import { stepNpcSteering } from '../engine/npcSteering';
 import { soundEngine } from '../engine/soundEngine';
 import { sampleCvReplayRiders } from '../services/backend/mockCvReplay';
 import { params, useNetworkStore } from './useNetworkStore';
-import { selectedPlayer } from '../services/backend/liveContract';
+import { missions, selectedPlayer } from '../services/backend/liveContract';
 import { livePatch, liveAction, sendPose } from '../services/backend/liveRide';
 import type { GuidanceFrame as WireFrame } from '../../../shared/v1';
 
@@ -312,6 +313,7 @@ export interface GameStoreState {
   loopPhase: GamePhase;
   recentScenarioIds: ScenarioId[];
   recentLiftTypes: LiftClassId[];
+  scenarioPlaylist: ScenarioId[];
 
   // Actions
   setDeviceMode: (mode: ClientDeviceMode) => void;
@@ -1687,7 +1689,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     autoLoopEnabled: !live || params.get('loop') !== '0',
     autoAssistEnabled: !live || params.get('assist') !== '0',
-    rotateScenarios: !live,
+    rotateScenarios: !live || (!params.has('case') && !params.has('mission') && params.get('loop') !== '0'),
     attractMode: false,
     humanInputThisRun: false,
     idleSec: 0,
@@ -1715,6 +1717,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     loopPhase: 'lobby',
     recentScenarioIds: [initialScenario.id],
     recentLiftTypes: [initialScenario.lift_type],
+    scenarioPlaylist: createShuffledScenarioPlaylist(initialScenario.id),
 
     setDeviceMode: (mode) => {
       const currentName = get().deviceName;
@@ -1815,16 +1818,22 @@ export const useGameStore = create<GameStoreState>((set, get) => {
             options.startFloor !== undefined),
       );
       let opts: GenerateScenarioOptions;
-      if (hasExplicitOption && options) {
-        if (!options.scenarioId && s0.rotateScenarios) {
-          const pick = pickLoopScenario(s0.recentScenarioIds, s0.recentLiftTypes);
-          opts = { scenarioId: pick.scenarioId, liftType: options.liftType ?? pick.liftType, ...options };
-        } else {
-          opts = options;
+      let nextPlaylist = s0.scenarioPlaylist;
+      const usedPlaylist = (!hasExplicitOption || !options?.scenarioId) && s0.rotateScenarios;
+      if (usedPlaylist) {
+        const pick = advanceScenarioPlaylist(s0.scenarioPlaylist, s0.recentLiftTypes, s0.scenario.id);
+        nextPlaylist = pick.nextQueue;
+        opts = {
+          scenarioId: pick.scenarioId,
+          liftType: options?.liftType ?? pick.liftType,
+          ...(options ?? {}),
+        };
+      } else if (hasExplicitOption && options) {
+        opts = options;
+        if (options.scenarioId) {
+          const remaining = s0.scenarioPlaylist.filter((id) => id !== options.scenarioId);
+          nextPlaylist = remaining.length > 0 ? remaining : s0.scenarioPlaylist;
         }
-      } else if (s0.rotateScenarios) {
-        const pick = pickLoopScenario(s0.recentScenarioIds, s0.recentLiftTypes);
-        opts = { scenarioId: pick.scenarioId, liftType: pick.liftType };
       } else {
         opts = { scenarioId: s0.scenario.id, liftType: s0.liftType, persona: s0.playerPersona };
       }
@@ -1832,8 +1841,13 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       let scenario: ScenarioConfig;
       if (live) {
         const seed = Number(params.get('seed') ?? 42);
-        const randomize = s0.rotateScenarios && !hasExplicitOption;
-        const selected: GenerateScenarioOptions = randomize ? {} : opts;
+        const randomize = usedPlaylist;
+        const selected: GenerateScenarioOptions = {
+          ...opts,
+          preferMission:
+            opts.preferMission ??
+            (randomize && missions.some((m) => m.id === opts.scenarioId)),
+        };
         const config = await live.start({
           complianceRate: s0.complianceRate, ...selected,
           startFloor: selected.startFloor ?? 10,
@@ -1960,6 +1974,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         runNumber: s.runNumber + 1,
         recentScenarioIds: [...s.recentScenarioIds, scenario.id].slice(-4),
         recentLiftTypes: [...s.recentLiftTypes, scenario.lift_type].slice(-4),
+        scenarioPlaylist: nextPlaylist,
         loopHolds: Object.fromEntries(
           Object.entries(s.loopHolds).filter(([k]) => !k.startsWith('debrief')),
         ),
