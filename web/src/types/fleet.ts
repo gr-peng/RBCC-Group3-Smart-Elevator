@@ -1,3 +1,4 @@
+import type { ScreenFit } from '../vr/screenFit';
 import type {
   HallRequestType,
   BypassEventBanner,
@@ -84,6 +85,7 @@ export interface CabinScanResult {
 }
 
 export interface DeviceTelemetry {
+  screenGap?: { fit: ScreenFit; pct: number; configured: boolean };
   runNumber?: number;
   playerRollRad?: number;
   hallRequestSelected?: HallRequestType | null;
@@ -161,7 +163,12 @@ export interface FleetDeviceRecord {
   preview: DevicePreviewFrame | null;
 }
 
+export type GapCommand =
+  | { kind: 'adjust_vr_gap'; fit: ScreenFit; direction: -1 | 1 }
+  | { kind: 'restore_vr_gap'; fit: ScreenFit; pct: number };
+
 export type AdminCommandAction =
+  | GapCommand
   | {
       kind: 'force_scenario';
       scenarioId: ScenarioId;

@@ -19,6 +19,8 @@ import {
   type VrOpticsConfig,
 } from '../vr/CardboardStereoRig';
 import { GazeReticle, type GazeState } from '../vr/GazeReticle';
+import { detectScreenFit, GAP_STEP, screenChoice, screenNames, stereoLayout, type ScreenChoice } from '../vr/screenFit';
+import { useScreenGap } from '../vr/useScreenGap';
 import { goFullscreenSync, MobileEntryOverlay, type VrLaunchMode } from '../ui/MobileEntryOverlay';
 import { rides, useVrRides } from '../vr/useVrRides';
 import { useNextAction } from '../ui/useNextAction';
@@ -27,19 +29,18 @@ import { DebriefModal } from '../ui/DebriefModal';
 import { SpotConfirmFlash } from '../ui/SpotConfirmFlash';
 import { usePlayerFleetSync } from '../services/sync/usePlayerFleetSync';
 
-function loadSavedOptics(): VrOpticsConfig {
-  const defaults: VrOpticsConfig = { ipdMm: 64, lensStrength: 0.45, vrFov: 104, eyeSepPct: 4 };
+type BaseOptics = Omit<VrOpticsConfig, 'eyeSepPct'>;
+function loadSavedOptics(): BaseOptics {
+  const defaults = { ipdMm: 64, lensStrength: 0.45, vrFov: 104 };
   if (typeof window === 'undefined') return defaults;
   try {
     const lens = parseFloat(window.localStorage.getItem('sm.vr.lens') ?? '');
     const fov = parseFloat(window.localStorage.getItem('sm.vr.fov') ?? '');
     const ipd = parseFloat(window.localStorage.getItem('sm.vr.ipd') ?? '');
-    const sep = parseFloat(window.localStorage.getItem('sm.vr.sep') ?? '');
     return {
       lensStrength: Number.isFinite(lens) ? Math.max(-0.8, Math.min(1.6, lens)) : defaults.lensStrength,
       vrFov: Number.isFinite(fov) ? Math.max(78, Math.min(128, fov)) : defaults.vrFov,
       ipdMm: Number.isFinite(ipd) ? Math.max(56, Math.min(72, ipd)) : defaults.ipdMm,
-      eyeSepPct: Number.isFinite(sep) ? Math.max(-10, Math.min(16, sep)) : defaults.eyeSepPct,
     };
   } catch {
     return defaults;
@@ -51,13 +52,36 @@ export const VrGamePage: React.FC = () => {
   const [gyroEnabled, setGyroEnabled] = useState(false);
   const [receivingGyro, setReceivingGyro] = useState(false);
   const [recenterNonce, setRecenterNonce] = useState(0);
-  const [optics, setOptics] = useState<VrOpticsConfig>(loadSavedOptics);
+  const [baseOptics, setOptics] = useState(loadSavedOptics);
   // Collapsed by default so the stereo goggles view stays completely unobstructed!
   const [showStereoHud, setShowStereoHud] = useState(false);
   const [muted, setMuted] = useState(soundEngine.muted);
   const [gaze, setGaze] = useState<GazeState>({ targetLabel: null, progress: 0 });
   const touchMoveRef = useRef({ x: 0, y: 0 });
   const [iphone] = useState(() => new URLSearchParams(location.search).get('iphone') === '1');
+  const [detectedFit] = useState(() => iphone || /iPhone/.test(navigator.userAgent)
+    ? detectScreenFit(screen.width, screen.height, window.devicePixelRatio) : 'standard');
+  const [choice, setChoice] = useState<ScreenChoice>(() => {
+    try { return screenChoice(localStorage.getItem('sm.vr.screen')); }
+    catch { return 'auto'; }
+  });
+  const fit = choice === 'auto' ? detectedFit : choice;
+  const gap = useScreenGap(fit);
+  const optics = {...baseOptics, eyeSepPct: gap.status.pct};
+  const layout = stereoLayout(fit, optics.eyeSepPct);
+  const screenControl = (
+    <select aria-label="Screen fit" value={choice}
+      className="pointer-events-auto rounded-none border border-ink bg-white px-2 py-1.5 text-xs font-bold text-ink"
+      onChange={e => {
+        const value = screenChoice(e.target.value);
+        setChoice(value);
+        try { localStorage.setItem('sm.vr.screen', value); } catch { /* Session only */ }
+      }}>
+      <option value="auto">Auto · {screenNames[detectedFit]}</option>
+      <option value="17">iPhone 17</option>
+      <option value="14pm">iPhone 14 Pro Max</option>
+    </select>
+  );
   const vrGazeActive = launchedMode === 'stereo' || launchedMode === 'webxr';
   const {index: rideIndex, nextIndex, seconds} = useVrRides(vrGazeActive, showStereoHud);
   const run = useGameStore(s => s.runNumber);
@@ -173,7 +197,7 @@ export const VrGamePage: React.FC = () => {
       'Next in ' + seconds + 's · ' + rides[nextIndex].shortName : stereoLabel ? 'Follow the arrow · Hold gaze for 1s' : '',
     gaze: gaze.targetLabel, progress: gaze.progress, fov: optics.vrFov,
     audio: muted ? 'muted' : audioRunning ? 'running' : 'waiting',
-  } : undefined);
+  } : undefined, launchedMode === 'stereo' || (!launchedMode && iphone) ? gap : undefined);
 
   const selectHallRequest = useGameStore((s) => s.selectHallRequest);
   const callLift = useGameStore((s) => s.callLift);
@@ -220,28 +244,28 @@ export const VrGamePage: React.FC = () => {
     return () => window.removeEventListener('touchstart', settings, true);
   }, [launchedMode]);
 
-  const updateOptics = useCallback((patch: Partial<VrOpticsConfig>) => {
+  const updateOptics = (patch: Partial<VrOpticsConfig>) => {
+    if (patch.eyeSepPct !== undefined) gap.set(patch.eyeSepPct);
+    if (patch.ipdMm === undefined && patch.vrFov === undefined && patch.lensStrength === undefined) return;
     setOptics((prev) => {
-      const next: VrOpticsConfig = {
+      const next: BaseOptics = {
         lensStrength: Math.max(
           -0.8,
           Math.min(1.6, Math.round((patch.lensStrength ?? prev.lensStrength) * 100) / 100),
         ),
         vrFov: Math.max(78, Math.min(128, patch.vrFov ?? prev.vrFov)),
         ipdMm: Math.max(56, Math.min(72, patch.ipdMm ?? prev.ipdMm)),
-        eyeSepPct: Math.max(-10, Math.min(16, Math.round(patch.eyeSepPct ?? prev.eyeSepPct))),
       };
       try {
         window.localStorage.setItem('sm.vr.lens', String(next.lensStrength));
         window.localStorage.setItem('sm.vr.fov', String(next.vrFov));
         window.localStorage.setItem('sm.vr.ipd', String(next.ipdMm));
-        window.localStorage.setItem('sm.vr.sep', String(next.eyeSepPct));
       } catch {
         // private browsing
       }
       return next;
     });
-  }, []);
+  };
 
   const handleLaunch = (mode: VrLaunchMode, gyroGranted: boolean) => {
     soundEngine.unlock();
@@ -375,7 +399,7 @@ export const VrGamePage: React.FC = () => {
           <CardboardStereoRig
             stereoActive={launchedMode === 'stereo'}
             gyroActive={gyroEnabled}
-            optics={optics}
+            optics={{...optics, ...layout}}
             recenterNonce={recenterNonce}
             onGyroStateChange={setReceivingGyro}
           />
@@ -393,6 +417,7 @@ export const VrGamePage: React.FC = () => {
 
       {!launchedMode && (
         <MobileEntryOverlay
+          screenControl={screenControl}
           advanced={showStereoHud}
           onReturn={() => setShowStereoHud(false)}
           optics={optics}
@@ -417,7 +442,7 @@ export const VrGamePage: React.FC = () => {
                 <div
                   key={eye}
                   data-eye={eye}
-                  style={{ transform: `translateX(${(eye === 0 ? -1 : 1) * (optics.eyeSepPct * 0.5)}%)` }}
+                  style={{ transform: `translateX(${(eye === 0 ? -1 : 1) * layout.offsetNdc * 25}vw)` }}
                   className="relative mx-auto flex w-[80%] max-w-[300px] flex-col items-center gap-1.5"
                 >
                   {phase === 'debrief' ? (
@@ -577,6 +602,7 @@ export const VrGamePage: React.FC = () => {
           {/* Collapsible Live Cardboard Lens & World-Scale Nudge Bar */}
           {showStereoHud && (
             <div className="fixed inset-x-0 bottom-2 z-40 flex flex-wrap items-center justify-center gap-1.5 px-2 font-mono text-[10px] font-bold">
+              {screenControl}
               <div className="flex border border-black bg-slatefloor/90 text-concrete">
                 <button
                   type="button"
@@ -640,7 +666,7 @@ export const VrGamePage: React.FC = () => {
               <div className="flex border border-black bg-slatefloor/90 text-concrete">
                 <button
                   type="button"
-                  onClick={() => updateOptics({ eyeSepPct: optics.eyeSepPct - 2 })}
+                  onClick={() => gap.set(optics.eyeSepPct - GAP_STEP)}
                   className="px-2 py-1 hover:bg-signal hover:text-ink"
                 >
                   Gap −
@@ -650,7 +676,7 @@ export const VrGamePage: React.FC = () => {
                 </span>
                 <button
                   type="button"
-                  onClick={() => updateOptics({ eyeSepPct: optics.eyeSepPct + 2 })}
+                  onClick={() => gap.set(optics.eyeSepPct + GAP_STEP)}
                   className="px-2 py-1 hover:bg-signal hover:text-ink"
                 >
                   Gap +

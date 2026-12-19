@@ -8,6 +8,14 @@ Double-click `Start-iPhone-VR.cmd` to open the [operator dashboard](http://127.0
 2. Turn off portrait orientation lock. Hold the phone sideways and tap **Tap to enter VR with sound**. Allow motion and listen for two notes before putting on the headset. If you hear nothing, tap with two fingers and choose **TEST SOUND**. Check the phone's media volume and audio output.
 3. In the game, tap the screen with two fingers to show or hide settings. Use **FOV +** and **FOV −** to adjust the field of view from 78° to 128°. The default is 104°. The browser remembers your settings.
 
+## Adjust the headset gap
+
+Each phone scans **Join QR** on its own PC. Check the display profile on the start screen. If Auto shows the wrong size, choose **iPhone 14 Pro Max** or **iPhone 17** manually.
+
+On the corresponding PC, use **Gap −** and **Gap +** just left of **Start 2:00**. Each click moves the two images closer together or farther apart by one 0.5 percentage point step. The displayed value comes from the phone. Both profiles start at 4% with different screen-size corrections. The timer can stay stopped.
+
+The phone browser saves a separate gap per profile. The admin browser keeps a backup per profile and restores it if the phone has no saved value at the current address. Use the same admin browser on each PC. If several phones share a PC, select the player and check the profile before adjusting.
+
 ## Watch on the PC
 
 Keep the dashboard visible. Click either overhead camera to select the player shown on the right. Both cameras and the simulated detection list use current game positions, including the player inside the cabin. Doorway status is estimated from the same positions. The labels and boxes are simulated, with no model inference.

@@ -234,6 +234,8 @@ export const useFleetStore = create<FleetStoreState>((set, get) => ({
     else if (action.kind === 'inject_event') desc = `Injected live event: ${action.eventType}`;
     else if (action.kind === 'send_toast') desc = `Sent hint: "${action.message}"`;
     else if (action.kind === 'new_run') desc = 'Triggered remote New Run';
+    else if (action.kind === 'adjust_vr_gap') desc = action.direction === 1 ? 'Increased headset gap' : 'Decreased headset gap';
+    else if (action.kind === 'restore_vr_gap') desc = 'Restored headset gap to ' + action.pct + '%';
 
     get().appendLog({
       deviceId: targetDeviceId,

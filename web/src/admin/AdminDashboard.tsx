@@ -354,7 +354,7 @@ export const AdminDashboard: React.FC = () => {
       </div>
 
       {/* 4-JUDGE 2-MIN + 2-MIN HEADSET SWAP & SCOREBOARD (Collapsed by default) */}
-      <JudgeSwapBar devices={deviceList} onDispatchCommand={dispatchCommand} />
+      <JudgeSwapBar devices={deviceList} selectedDeviceId={selectedDeviceId} onDispatchCommand={dispatchCommand} />
 
       {/* MAIN 2-COLUMN SPLIT: OVERHEAD CAMS + DEVICES (LEFT) | LARGE LIVE PLAYER VIEW (RIGHT) */}
       <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_minmax(480px,48%)] lg:overflow-hidden">

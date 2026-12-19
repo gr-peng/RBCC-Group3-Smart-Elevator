@@ -10,9 +10,11 @@ import {
   Trophy,
 } from 'lucide-react';
 import type { AdminCommandAction, FleetDeviceRecord } from '../types/fleet';
+import { readGap, screenNames } from '../vr/screenFit';
 
 interface JudgeSwapBarProps {
   devices: FleetDeviceRecord[];
+  selectedDeviceId: string | null;
   onDispatchCommand: (targetDeviceId: string, action: AdminCommandAction) => void;
 }
 
@@ -77,7 +79,46 @@ function buildSnapshot(label: string, devices: FleetDeviceRecord[]): PairScoreSn
   };
 }
 
-export const JudgeSwapBar: React.FC<JudgeSwapBarProps> = ({ devices, onDispatchCommand }) => {
+function HeadsetGap({devices, selectedDeviceId, onDispatchCommand}: JudgeSwapBarProps) {
+  const phones = devices.map(d => d.telemetry).filter(t => t.screenGap && !t.isSimulated && !t.isBackendDirect);
+  const phone = phones.length === 1 ? phones[0] : phones.find(t => t.deviceId === selectedDeviceId);
+  const id = phone?.deviceId;
+  const gap = phone?.screenGap;
+  const fit = gap?.fit;
+  const pct = gap?.pct;
+  const configured = gap?.configured;
+  const dispatch = React.useRef(onDispatchCommand);
+  dispatch.current = onDispatchCommand;
+
+  // Mirror confirmed phone values on this computer. A new QR origin may have
+  // no storage yet. Never replace an existing phone calibration on reconnect.
+  useEffect(() => {
+    if (!id || id === 'ALL' || !fit || pct === undefined || !Number.isFinite(pct)) return;
+    const key = 'sm.admin.gap.' + fit;
+    if (configured) {
+      try { localStorage.setItem(key, String(pct)); } catch { /* Phone still holds its own setting. */ }
+    } else {
+      const backup = readGap(key);
+      if (backup !== undefined) dispatch.current(id, {kind:'restore_vr_gap', fit, pct:backup});
+    }
+  }, [id, fit, pct, configured]);
+
+  const adjust = (direction: -1 | 1) => {
+    if (id && id !== 'ALL' && fit) onDispatchCommand(id, {kind:'adjust_vr_gap', fit, direction});
+  };
+  const button = 'swiss-btn bg-white px-2 py-0.5 text-[10px] font-bold text-ink disabled:opacity-50';
+  return (
+    <div role="group" aria-label="Headset gap" title={phone?.deviceName ?? 'Scan the player QR code to connect a phone'}
+      className="flex items-center gap-1 whitespace-nowrap">
+      <span className="mr-1 text-[10px] font-bold text-signal">{fit ? screenNames[fit] : phones.length ? 'Select VR' : 'No VR'}</span>
+      <button type="button" className={button} disabled={!gap || gap.pct <= -10} onClick={() => adjust(-1)}>Gap −</button>
+      <output className="min-w-[46px] text-center font-bold tabular-nums text-signal">{gap ? gap.pct.toFixed(1)+'%' : '—'}</output>
+      <button type="button" className={button} disabled={!gap || gap.pct >= 16} onClick={() => adjust(1)}>Gap +</button>
+    </div>
+  );
+}
+
+export const JudgeSwapBar: React.FC<JudgeSwapBarProps> = ({ devices, selectedDeviceId, onDispatchCommand }) => {
   const [expanded, setExpanded] = useState(false);
   const [activeHalf, setActiveHalf] = useState<1 | 2 | 'done'>(1);
   const [secondsLeft, setSecondsLeft] = useState(HALF_DURATION_SEC);
@@ -211,6 +252,7 @@ export const JudgeSwapBar: React.FC<JudgeSwapBarProps> = ({ devices, onDispatchC
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <HeadsetGap devices={devices} selectedDeviceId={selectedDeviceId} onDispatchCommand={onDispatchCommand} />
           {activeHalf !== 'done' && (
             <>
               <button

@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { doorFacingYaw, getLiftSpec } from '../engine/liftSpecs';
 import { useGameStore } from '../store/useGameStore';
+import type { stereoLayout } from './screenFit';
 
 export interface VrOpticsConfig {
   ipdMm: number;        // 56..72 mm (default 64)
@@ -16,7 +17,7 @@ interface CardboardStereoRigProps {
   stereoActive: boolean;
   /** True = drive head look from phone gyroscope (works in BOTH VR Headset & Handheld Magic Window!) */
   gyroActive: boolean;
-  optics: VrOpticsConfig;
+  optics: VrOpticsConfig & ReturnType<typeof stereoLayout>;
   /** Increment to trigger an immediate forward yaw recenter */
   recenterNonce: number;
   onGyroStateChange?: (receivingGyro: boolean) => void;
@@ -135,7 +136,7 @@ interface StereoRenderPassProps {
   gotGyroRef: React.MutableRefObject<boolean>;
   yawOffsetRef: React.MutableRefObject<THREE.Quaternion>;
   deviceQuatRef: React.MutableRefObject<THREE.Quaternion>;
-  optics: VrOpticsConfig;
+  optics: CardboardStereoRigProps['optics'];
   distPipeline: {
     distScene: THREE.Scene;
     distCam: THREE.OrthographicCamera;
@@ -174,8 +175,7 @@ const StereoRenderPass: React.FC<StereoRenderPassProps> = ({
     persp.aspect = target ? 1.0 : halfW / Math.max(1, h);
     persp.updateProjectionMatrix();
 
-    const offsetNdc = (optics.eyeSepPct ?? 4) / 100;
-    const eyeScale = Math.max(0.68, Math.min(0.84, 0.96 - Math.abs(offsetNdc)));
+    const { offsetNdc, eyeScale } = optics;
     distPipeline.distMat.uniforms.uEyeScale.value = eyeScale;
 
     // Composite each eye before drawing the next. Reuse the color/depth

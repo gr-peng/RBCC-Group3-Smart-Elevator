@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LocalRelayAdapter } from './localRelayAdapter';
-import type { ClientDeviceMode, DeviceTelemetry } from '../../types/fleet';
+import type { ClientDeviceMode, DeviceTelemetry, GapCommand } from '../../types/fleet';
 import { useGameStore } from '../../store/useGameStore';
 
 /**
@@ -9,7 +9,12 @@ import { useGameStore } from '../../store/useGameStore';
  * - Publishes throttled compressed POV snapshots ONLY while an operator is viewing `/admin`
  * - Receives and executes live remote `admin_command` messages (scenario push, guidance override, injections, toasts)
  */
-export function usePlayerFleetSync(mode: ClientDeviceMode, vr?: DeviceTelemetry['vr']) {
+export function usePlayerFleetSync(mode: ClientDeviceMode, vr?: DeviceTelemetry['vr'], gap?: {
+  status: DeviceTelemetry['screenGap'];
+  onCommand: (action: GapCommand) => void;
+}) {
+  const gapControl = useRef(gap);
+  gapControl.current = gap;
   const overlay = useRef(vr);
   overlay.current = vr;
   const relayRef = useRef<LocalRelayAdapter | null>(null);
@@ -26,6 +31,10 @@ export function usePlayerFleetSync(mode: ClientDeviceMode, vr?: DeviceTelemetry[
 
     relay.connect('player', deviceId, {
       onAdminCommand: (cmd) => {
+        if (cmd.action.kind === 'adjust_vr_gap' || cmd.action.kind === 'restore_vr_gap') {
+          if (cmd.targetDeviceId === deviceId) gapControl.current?.onCommand(cmd.action);
+          return;
+        }
         useGameStore.getState().applyAdminCommand(cmd.action);
       },
       onAdminPresence: (activeAdmins) => {
@@ -38,6 +47,7 @@ export function usePlayerFleetSync(mode: ClientDeviceMode, vr?: DeviceTelemetry[
     const pushNow = () => {
       const snap = useGameStore.getState().buildTelemetrySnapshot();
       snap.vr = overlay.current;
+      snap.screenGap = gapControl.current?.status;
       relay.publishTelemetry(snap);
       timer = window.setTimeout(pushNow, snap.vr && !document.hidden ? 80 : 200);
     };

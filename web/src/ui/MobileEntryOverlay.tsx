@@ -19,6 +19,7 @@ import { LIFT_LABEL, PERSONA_EYE, PERSONA_LABEL, PERSONA_ORDER } from './copy';
 export type VrLaunchMode = 'stereo' | 'webxr' | 'touch';
 
 interface MobileEntryOverlayProps {
+  screenControl: React.ReactNode;
   advanced?: boolean;
   onReturn?: () => void;
   optics: VrOpticsConfig;
@@ -48,7 +49,7 @@ export function goFullscreenSync() {
 }
 
 export const MobileEntryOverlay: React.FC<MobileEntryOverlayProps> = ({
-  advanced, onReturn,
+  advanced, onReturn, screenControl,
   optics,
   onChangeOptics,
   onLaunch,
@@ -99,7 +100,7 @@ export const MobileEntryOverlay: React.FC<MobileEntryOverlayProps> = ({
   };
 
   if (iphone && !advanced) {
-    return <PhoneStart onStart={() => launchWithPermissions('stereo')} />;
+    return <PhoneStart screenControl={screenControl} onStart={() => launchWithPermissions('stereo')} />;
   }
 
   return (
@@ -263,6 +264,7 @@ export const MobileEntryOverlay: React.FC<MobileEntryOverlayProps> = ({
                 <div className="font-mono text-[10px] font-bold text-ink/65">
                   VR HEADSET OPTICS (SAVED PER PHONE)
                 </div>
+                {screenControl}
 
                 <div>
                   <div className="mb-1 flex justify-between font-mono text-[11px] font-bold">
@@ -329,7 +331,7 @@ export const MobileEntryOverlay: React.FC<MobileEntryOverlayProps> = ({
                     type="range"
                     min={-10}
                     max={16}
-                    step={2}
+                    step={0.5}
                     value={optics.eyeSepPct}
                     onChange={(e) => onChangeOptics({ eyeSepPct: Number(e.target.value) })}
                     className="sm-range"
