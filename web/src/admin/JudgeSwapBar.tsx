@@ -78,7 +78,7 @@ function buildSnapshot(label: string, devices: FleetDeviceRecord[]): PairScoreSn
 }
 
 export const JudgeSwapBar: React.FC<JudgeSwapBarProps> = ({ devices, onDispatchCommand }) => {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const [activeHalf, setActiveHalf] = useState<1 | 2 | 'done'>(1);
   const [secondsLeft, setSecondsLeft] = useState(HALF_DURATION_SEC);
   const [timerRunning, setTimerRunning] = useState(false);

@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { cmToThree, personaToArchetype, ARCHETYPE_SPECS } from '../types/contract';
-import { QRCodeSVG } from 'qrcode.react';
-import { PhoneMirror } from '../pages/PhoneMirror';
 import { Canvas, useThree } from '@react-three/fiber';
 import { Camera, Loader2, RefreshCw, ScanEye, Sparkles } from 'lucide-react';
 import { getLiftSpec } from '../engine/liftSpecs';
@@ -48,7 +46,7 @@ function simulatedScan(d: DeviceTelemetry): CabinScanResult {
 }
 
 interface QwenVisionPanelProps {
-  phoneLink?: string;
+  autoScanOnVr?: boolean;
   backendHealth: BackendHealthSnapshot;
   devices: DeviceTelemetry[];
   selectedDevice: DeviceTelemetry | null;
@@ -639,7 +637,7 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
   backendHealth,
   devices,
   selectedDevice,
-  phoneLink,
+  autoScanOnVr = false,
   onSelectDevice,
   suspendWebGL = false,
   onScanComplete,
@@ -649,7 +647,7 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
   const [selectedDetId, setSelectedDetId] = useState<string | null>(null);
   const [hoveredObjIdx, setHoveredObjIdx] = useState<number | null>(null);
   const [autoOverride, setAutoScan] = useState<boolean>();
-  const autoScan = autoOverride ?? (!!phoneLink && backendHealth.qwenState === 'ready' &&
+  const autoScan = autoOverride ?? (Boolean(autoScanOnVr) && backendHealth.qwenState === 'ready' &&
     (selectedDevice?.mode === 'mobile-vr-stereo' || selectedDevice?.mode === 'mobile-webxr'));
   const [testProp, setTestProp] = useState<TestPropKind>('suitcase');
   const [scanning, setScanning] = useState(false);
@@ -1049,7 +1047,7 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
                 const boxObjects =
                   devScan && (tab !== 'live_top' || (devScan.floor === camDev.currentFloor &&
                     (!devScan.scenario_id || devScan.scenario_id === camDev.scenarioId))) ? devScan.objects : [];
-                const dimClass = cameraDevices.length >= 2 ? 'h-56 w-56' : 'h-64 w-64';
+                const dimClass = cameraDevices.length >= 2 ? 'h-52 w-52' : 'h-56 w-56';
 
                 return (
                   <div
@@ -1171,8 +1169,8 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
             </div>
           )}
 
-          {/* Right: Structured Multi-Object Detection Table + Summary + Raw JSON */}
-          <div className="max-h-64 min-w-[225px] flex-1 space-y-2 overflow-auto">
+          {/* Right: Structured Multi-Object Detection Table + Summary */}
+          <div className="max-h-56 min-w-[210px] flex-1 space-y-2 overflow-auto">
             {!activeScan ? (
               <div className="border border-dashed border-ink/40 bg-concrete/40 p-3 font-mono text-xs text-ink/75">
                 {simulated ? 'Connect a player to see live rider positions and doorway status.' : autoScan ? <><strong>Automatic vision scan</strong><br/>The latest Qwen result will appear here. New frames are sampled every 8 seconds while the camera is available.</> : <>The live top-down camera shows exactly what the ceiling sensor sees. Click{' '}
@@ -1260,15 +1258,6 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
                   </div>
                 )}
 
-                <pre className="max-h-16 overflow-x-auto border border-ink/20 bg-slatefloor px-2.5 py-1 font-mono text-[10px] text-emerald-300">
-                  {JSON.stringify({
-                    provider: activeScan.provider,
-                    doorway_clear: activeScan.doorway_clear,
-                    latency_ms: activeScan.latency_ms,
-                    objects: activeScan.objects,
-                  })}
-                </pre>
-
                 {cabinScans.length > 1 && (
                   <div className="flex flex-wrap items-center gap-1 font-mono text-[10px]">
                     <span className="mr-1 font-bold text-ink/60">SCANS:</span>
@@ -1291,18 +1280,6 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
               </>
             )}
           </div>
-          <aside className="h-64 min-w-[300px] flex-[1.45] overflow-hidden border-2 border-ink bg-slatefloor">
-            {selectedDevice && !suspendWebGL ?
-              <PhoneMirror live={selectedDevice} /> :
-              <div className="flex h-full items-center justify-center gap-4 p-3 text-concrete">
-                {phoneLink && !suspendWebGL && <QRCodeSVG className="shrink-0" value={phoneLink} size={158} marginSize={4}/>}
-                <div className="max-w-[180px]">
-                  <div className="font-mono text-xs font-bold tracking-widest text-signal">PLAYER VIEW</div>
-                  <div className="mt-2 text-sm font-bold">{suspendWebGL ? 'Spectator open' : phoneLink ? 'Scan to join VR' : 'Waiting for a player'}</div>
-                  {phoneLink && !suspendWebGL && <div className="mt-2 text-xs">Hold the iPhone sideways and tap to enter with sound.</div>}
-                </div>
-              </div>}
-          </aside>
         </div>
       ) : scanning ? (
         <div className="flex flex-wrap items-start gap-4">
