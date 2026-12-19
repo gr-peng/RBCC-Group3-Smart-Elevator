@@ -911,7 +911,7 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
         <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
           <ScanEye className="h-4 w-4 text-ink" />
           <strong className="tracking-tight">{simulated ? 'OVERHEAD CAMERA · SIMULATED DETECTIONS' : 'OVERHEAD CAMERA → QWEN3-VL → BOUNDING BOXES'}</strong>
-          <span
+          {!simulated && <span
             className={`border px-1.5 py-0.5 text-[10px] font-bold ${
               backendHealth.qwenState === 'ready'
                 ? 'border-emerald-700 bg-emerald-200 text-emerald-950'
@@ -919,7 +919,7 @@ export const QwenVisionPanel: React.FC<QwenVisionPanelProps> = ({
             }`}
           >
             {backendHealth.qwenState ? `MODEL: ${backendHealth.qwenState.toUpperCase()}` : 'MODEL: OFFLINE'}
-          </span>
+          </span>}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">

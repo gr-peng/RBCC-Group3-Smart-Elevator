@@ -520,6 +520,7 @@ export const FloorProjection: React.FC<FloorProjectionProps> = React.memo(({
                     isPlayerShift
                       ? {
                           vrInteract: {
+                            rideAction: 'shift',
                             label: 'Move to Ring',
                             onTrigger: () => onClickSpot?.(),
                           },
@@ -623,6 +624,7 @@ export const FloorProjection: React.FC<FloorProjectionProps> = React.memo(({
           position={[fallbackX, 0.0095, fallbackZ]}
           userData={{
             vrInteract: {
+              rideAction: 'move',
               label: 'Board Lift',
               onTrigger: () => onClickSpot?.(),
             },

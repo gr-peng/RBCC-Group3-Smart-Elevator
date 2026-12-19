@@ -18,9 +18,7 @@ import {
 } from '../vr/CardboardStereoRig';
 import { GazeReticle, type GazeState } from '../vr/GazeReticle';
 import { goFullscreenSync, MobileEntryOverlay, type VrLaunchMode } from '../ui/MobileEntryOverlay';
-import { useLaptopInput } from '../vr/useLaptopInput';
 import { rides, useVrRides } from '../vr/useVrRides';
-import { direction, listenRemote, PhoneInput, readBindings, type Bindings, type Command } from '../vr/shinecon';
 import { useNextAction } from '../ui/useNextAction';
 import { TouchControls } from '../ui/TouchControls';
 import { DebriefModal } from '../ui/DebriefModal';
@@ -57,54 +55,27 @@ export const VrGamePage: React.FC = () => {
   const [muted, setMuted] = useState(soundEngine.muted);
   const [gaze, setGaze] = useState<GazeState>({ targetLabel: null, progress: 0 });
   const touchMoveRef = useRef({ x: 0, y: 0 });
-  const remoteMoveRef = useRef({ x: 0, y: 0 });
-  const laptopMoveRef = useRef({ x: 0, y: 0 });
-  const [stickLabel, setStickLabel] = useState('');
-  const [bindings, setBindings] = useState<Bindings>(readBindings);
-  const [remoteEnabled, setRemoteEnabled] = useState(false);
   const [iphone] = useState(() => new URLSearchParams(location.search).get('iphone') === '1');
-  const [phoneInput, setPhoneInput] = useState(() => new PhoneInput());
-  const manual = remoteEnabled && launchedMode === 'stereo';
-  const {view, index: rideIndex, nextIndex, side, confirm, choosing, gazeBlocked, gazeTriggered} =
-    useVrRides(manual, showStereoHud);
   const vrGazeActive = launchedMode === 'stereo' || launchedMode === 'webxr';
-  // Only the initial phone launch boards automatically. A replay from the
-  // picker still allows practicing the hall call and walking in by hand.
+  const {index: rideIndex, nextIndex, seconds} = useVrRides(vrGazeActive, showStereoHud);
+  // Preserve the guided entry on the first iPhone ride only.
   const [entryRun] = useState(() => useGameStore.getState().runNumber);
-  const boarding = useGameStore(s => iphone && manual && s.runNumber === entryRun &&
+  const boarding = useGameStore(s => iphone && vrGazeActive && s.runNumber === entryRun &&
     s.scenario.id === 'vienna_door_hog' && !s.playerInCabin &&
     (s.phase === 'lobby' || s.phase === 'pre_arrival' || s.phase === 'doors_open'));
   const readyToBoard = useGameStore(s => !s.restartPending && !s.paused &&
     (s.phase === 'lobby' || (s.doorOpenProgress > .85 && deriveNextAction(s) === 'glide' &&
       s.guidanceFrame?.lobby_status === 'CLEAR')));
   useEffect(() => {
-    if (!boarding || !readyToBoard || showStereoHud || view.choice !== null) return;
+    if (!boarding || !readyToBoard || showStereoHud) return;
     const s = useGameStore.getState();
     if (s.phase === 'lobby') s.callLift();
     else if (!s.snapTarget && !s.playerInCabin) s.snapPlayerToSpot();
-  }, [boarding, readyToBoard, showStereoHud, view.choice]);
-  const pauseGaze = () => boarding || showStereoHud || (manual && (gazeBlocked() ||
-    Math.hypot(remoteMoveRef.current.x, remoteMoveRef.current.y) > 0.05));
-  const next = useNextAction('touch');
+  }, [boarding, readyToBoard, showStereoHud]);
+  const pauseGaze = () => boarding || showStereoHud || (launchedMode === 'stereo' && !receivingGyro);
+  const next = useNextAction(vrGazeActive ? 'gaze' : 'touch');
   const task = useGameStore(s => s.task);
-  const runCommand = useCallback((command?: Command) => {
-    const s = useGameStore.getState();
-    if (command === 'next') confirm();
-    if (command === 'guide') s.setGuidanceEnabled(!s.guidanceEnabled);
-    if (command === 'center' && !iphone) {
-      if (!s.gyroActive) s.rotatePlayerLook(-s.playerYawRad, -s.playerPitchRad);
-      setRecenterNonce((n) => n + 1);
-    }
-  }, [iphone, confirm]);
-  const laptop = useLaptopInput(!launchedMode, manual && !showStereoHud,
-    iphone ? laptopMoveRef : remoteMoveRef, runCommand, setRemoteEnabled);
-  const viaLaptop = Boolean(laptop);
-  const phone = iphone ? phoneInput : undefined;
-  const direct = Boolean(phone && manual);
-  const lost = !phone && manual && laptop && laptop.status !== 'linked';
-  const confirmLabel = phone ? 'Flick left or right' : 'Trigger';
-  const stereoLabel = boarding ? null : lost ? 'Laptop link lost · reconnecting' :
-    manual && next.actionable ? `${confirmLabel} · ${next.title}` : null;
+  const stereoLabel = !boarding && next.actionable && next.kind !== 'restart' ? next.title : null;
   const xrStore = useMemo(() => createXRStore(), []);
   useElevatorAudio();
 
@@ -136,11 +107,8 @@ export const VrGamePage: React.FC = () => {
   const cabinShaftYOffsetM = useGameStore(s => s.cabinShaftYOffsetM);
   const transomCarFloor = useGameStore(s => s.transomCarFloor);
   const animateShaftPassby = useGameStore(s => Boolean(s.scenario.animate_shaft_passby));
-  const gazeMoveTo = useGameStore(s => s.gazeMoveTo);
   const spaceScore = useGameStore((s) => s.spaceScore);
   const debrief = useGameStore((s) => s.debrief);
-  const debriefAutoRestartSec = useGameStore((s) => s.debriefAutoRestartSec);
-  const autoLoopEnabled = useGameStore((s) => s.autoLoopEnabled);
   const operatorToast = useGameStore((s) => s.operatorToast);
   const remoteRecenterNonce = useGameStore((s) => s.remoteRecenterNonce);
 
@@ -151,8 +119,6 @@ export const VrGamePage: React.FC = () => {
     }
   }, [remoteRecenterNonce]);
 
-  const stickCue = direct && next.actionable && task && phase !== 'debrief'
-    ? 'Flick stick left or right' : null;
   const [audioRunning, setAudioRunning] = useState(false);
   useEffect(() => {
     if (!vrGazeActive) return;
@@ -161,13 +127,12 @@ export const VrGamePage: React.FC = () => {
     const timer = window.setInterval(update, 750);
     return () => window.clearInterval(timer);
   }, [vrGazeActive, muted]);
-  const choosingRide = view.choice !== null ? rides[view.choice] : null;
   const { adminWatching, publishPreview } = usePlayerFleetSync(syncMode, vrGazeActive ? {
-    title: showStereoHud ? 'Headset settings' : choosingRide ? 'Choose ride · ' + choosingRide.shortName :
+    title: showStereoHud ? 'Headset settings' :
       phase === 'debrief' ? 'Ride complete · ' + spaceScore + ' PTS' :
       task?.hit ? 'Model bumped · −5' : task?.label ?? stereoLabel,
-    detail: choosingRide ? choosingRide.hook : phase === 'debrief' ?
-      'Next in ' + (view.seconds || 10) + 's · ' + rides[nextIndex].shortName : stickCue ?? stickLabel,
+    detail: phase === 'debrief' ?
+      'Next in ' + seconds + 's · ' + rides[nextIndex].shortName : stereoLabel ? 'Follow the arrow · Hold gaze for 1s' : '',
     gaze: gaze.targetLabel, progress: gaze.progress, fov: optics.vrFov,
     audio: muted ? 'muted' : audioRunning ? 'running' : 'waiting',
   } : undefined);
@@ -200,42 +165,14 @@ export const VrGamePage: React.FC = () => {
     return undefined;
   }, [launchedMode, holdLoop, releaseLoop]);
 
-  // The controller and gaze share the same ride. Keep idle assist and automatic
-  // departure off while the player controls each action.
   useEffect(() => {
-    if (!manual) return;
-    holdLoop('vr-remote', Infinity);
-    const laptopStick = new PhoneInput();
-    laptopStick.onSide = side;
-    if (phone) phone.onSide = side;
-    const stop = (viaLaptop && !phone) || (phone && showStereoHud) ? null : listenRemote(bindings, false,
-      (_, cmd) => runCommand(cmd),
-      (motion) => {
-        if (phone && viaLaptop && !motion.y) {
-          motion = laptopStick.motion(laptopMoveRef.current, () => runCommand('next'));
-        }
-        if (choosing()) motion = {x:0, y:0};
-        if (phone && direction(motion) !== direction(remoteMoveRef.current)) setStickLabel(direction(motion));
-        remoteMoveRef.current = motion;
-      },
-      phone, true,
-    );
-    return () => {
-      stop?.();
-      if (phone) {
-        phone.onSide = undefined;
-        phone.reset();
-      }
-      setStickLabel('');
-      remoteMoveRef.current = { x: 0, y: 0 };
-      releaseLoop('vr-remote');
-    };
-  }, [manual, bindings, viaLaptop, phone, showStereoHud, runCommand, holdLoop, releaseLoop, side, choosing]);
+    if (!vrGazeActive) return;
+    holdLoop('vr-gaze', Infinity);
+    return () => releaseLoop('vr-gaze');
+  }, [vrGazeActive, holdLoop, releaseLoop]);
 
-  // Every point on the main view belongs to the trigger. Settings require
-  // two actual touches so a click in the corner cannot steal a ride action.
   useEffect(() => {
-    if (!phone || (launchedMode && !manual)) return;
+    if (launchedMode && launchedMode !== 'stereo') return;
     function settings(e: TouchEvent) {
       if (e.touches.length !== 2) return;
       e.preventDefault();
@@ -243,7 +180,7 @@ export const VrGamePage: React.FC = () => {
     }
     window.addEventListener('touchstart', settings, {capture:true, passive:false});
     return () => window.removeEventListener('touchstart', settings, true);
-  }, [phone, launchedMode, manual]);
+  }, [launchedMode]);
 
   const updateOptics = useCallback((patch: Partial<VrOpticsConfig>) => {
     setOptics((prev) => {
@@ -281,7 +218,7 @@ export const VrGamePage: React.FC = () => {
         .getState()
         .showToast(
           window.isSecureContext
-            ? 'Gyroscope blocked — tap ENABLE GYRO or drag to look'
+            ? 'Gyroscope blocked — tap ENABLE GYRO in settings'
             : 'Head tracking requires a trusted HTTPS connection.',
           5000,
         );
@@ -342,7 +279,7 @@ export const VrGamePage: React.FC = () => {
     <div className="relative h-full w-full overflow-hidden bg-black">
       <SceneRecovery>
       <Canvas
-        data-remote-scene=""
+        style={{pointerEvents: vrGazeActive ? 'none' : 'auto'}}
         dpr={[1, 1.25]}
         camera={{ fov: 72, near: 0.08, far: 50 }}
         gl={{
@@ -359,8 +296,8 @@ export const VrGamePage: React.FC = () => {
             phase={phase}
             currentFloor={currentFloor}
             preArrivalSec={preArrivalSec}
-            guidanceEnabled={guidanceEnabled}
-            lobbyStatus={guidanceFrame?.lobby_status ?? 'CLEAR'}
+            guidanceEnabled={task?.action === 'move' || guidanceEnabled}
+            lobbyStatus={task ? 'CLEAR' : guidanceFrame?.lobby_status ?? 'CLEAR'}
             hallRequestSelected={hallRequestSelected}
             pressedFloors={pressedFloors}
             playerPersona={playerPersona}
@@ -376,7 +313,7 @@ export const VrGamePage: React.FC = () => {
             externalLobbyState={externalLobbyState}
             copStatusBanner={copStatusBanner}
             standbyNoIntervention={standbyNoIntervention}
-            standbyQuiet={standbyQuiet}
+            standbyQuiet={standbyQuiet && !task}
             cabinShaftYOffsetM={cabinShaftYOffsetM}
             transomCarFloor={transomCarFloor ?? currentFloor}
             playerInCabin={playerInCabin}
@@ -390,8 +327,7 @@ export const VrGamePage: React.FC = () => {
           />
           {task?.delivery && <DeliveryModel task={task} />}
           <CameraRig
-            inputEnabled={Boolean(launchedMode)}
-            remoteMoveRef={manual ? remoteMoveRef : undefined}
+            inputEnabled={launchedMode === 'touch'}
             touchMoveRef={touchMoveRef}
             gyroEnabled={gyroEnabled && receivingGyro}
             capturePreviewActive={adminWatching}
@@ -407,35 +343,18 @@ export const VrGamePage: React.FC = () => {
           <GazeReticle
             enabled={vrGazeActive}
             isBlocked={pauseGaze}
-            onTrigger={gazeTriggered}
-            dwellSeconds={0.95}
-            liftType={liftType}
-            onFloorMove={gazeMoveTo}
+            dwellSeconds={1}
             onGazeStateChange={setGaze}
           />
         </XR>
       </Canvas>
       </SceneRecovery>
-      {manual && (!viaLaptop || phone) && !(phone && showStereoHud) && (
-        <button type="button" data-remote-scene="" aria-label="Confirm ride action"
-          className="fixed inset-0 z-10 h-full w-full touch-none bg-transparent outline-none"
-          style={{ WebkitTapHighlightColor:'transparent', cursor: 'none' }} />
-      )}
-      {direct && showStereoHud && <div className="fixed inset-0 z-10 bg-black/20" />}
+      {iphone && showStereoHud && <div className="fixed inset-0 z-10 bg-black/20" />}
 
       {!launchedMode && (
         <MobileEntryOverlay
-          phone={phone}
           advanced={showStereoHud}
-          onReturn={() => { setPhoneInput(new PhoneInput()); setShowStereoHud(false); }}
-          laptop={laptop}
-          remote={{
-            enabled: remoteEnabled, bindings,
-            onChange: (enabled, updated) => {
-              setRemoteEnabled(enabled);
-              setBindings(updated);
-            },
-          }}
+          onReturn={() => setShowStereoHud(false)}
           optics={optics}
           onChangeOptics={updateOptics}
           onLaunch={handleLaunch}
@@ -446,7 +365,7 @@ export const VrGamePage: React.FC = () => {
       {launchedMode === 'stereo' && (
         <>
           <div className="pointer-events-none fixed inset-y-0 left-1/2 z-30 w-[2px] -translate-x-1/2 bg-white/10" />
-          {direct && !showStereoHud && !muted && !audioRunning && soundEngine.supported && (
+          {iphone && !showStereoHud && !muted && !audioRunning && soundEngine.supported && (
             <button type="button" onClick={() => soundEngine.testSound()}
               className="fixed inset-x-0 bottom-3 z-40 mx-auto w-fit border border-signal bg-slatefloor px-3 py-2 text-xs font-bold text-signal">
               Tap to enable sound
@@ -461,23 +380,7 @@ export const VrGamePage: React.FC = () => {
                   style={{ transform: `translateX(${(eye === 0 ? -1 : 1) * (optics.eyeSepPct * 0.5)}%)` }}
                   className="relative mx-auto flex w-[80%] max-w-[300px] flex-col items-center gap-1.5"
                 >
-                  {view.choice !== null ? (
-                    <div data-ride-choice={view.choice} className="w-full border border-signal bg-slatefloor/95 px-3 py-3">
-                      <div className="font-mono text-[10px] font-bold tracking-widest text-signal">
-                        CHOOSE RIDE · {String(view.choice + 1).padStart(2,'0')} / {rides.length}
-                      </div>
-                      <div className="my-2 flex items-center justify-between gap-2 text-base font-bold leading-tight">
-                        <span className="text-signal">←</span>
-                        <span>{rides[view.choice].shortName}</span>
-                        <span className="text-signal">→</span>
-                      </div>
-                      <div className="text-[11px] leading-snug">{rides[view.choice].hook}</div>
-                      <div className="mt-3 border-t border-white/20 pt-2 text-xs font-bold text-signal">
-                        {view.held ? 'Release to select' : 'Starts in ' + view.seconds + 's'}
-                      </div>
-                      <div className="mt-0.5 text-[10px]">Flick left or right to browse</div>
-                    </div>
-                  ) : phase === 'debrief' ? (
+                  {phase === 'debrief' ? (
                     <div data-ride-end="" className="w-full max-w-[250px] border border-signal bg-slatefloor/95 p-3">
                       <div className="font-mono text-[10px] font-bold tracking-wider text-signal">
                         RIDE {String(rideIndex+1).padStart(2,'0')} COMPLETE
@@ -485,16 +388,12 @@ export const VrGamePage: React.FC = () => {
                       <div className="my-1 text-3xl font-bold leading-none text-signal tabular-nums">{spaceScore}</div>
                       <div className="text-[11px] font-bold leading-snug">{debrief?.headline ?? scenarioDef.takeaway}</div>
                       {task && <div className="mt-1 font-mono text-[10px] text-concrete">{debrief?.summary}</div>}
-                      {manual ? (
-                        <div className="mt-2 border-t border-white/20 pt-2">
-                          <div className="text-xs font-bold text-signal">Next in {view.seconds || 10}s · {rides[nextIndex].shortName}</div>
-                          <div className="mt-1 text-[10px]">{phone ? 'Flick to start · Hold left or right 5s to choose' : 'Trigger to start'}</div>
-                        </div>
-                      ) : autoLoopEnabled && <div className="mt-2 text-xs">Next ride in {Math.max(1,Math.ceil(debriefAutoRestartSec))}s</div>}
+                      <div className="mt-2 border-t border-white/20 pt-2 text-xs font-bold text-signal">
+                        Next in {seconds}s · {rides[nextIndex].shortName}
+                      </div>
                     </div>
                   ) : (
-                    <div className={`flex w-full flex-col items-center gap-1.5 ${task && gaze.targetLabel ? 'absolute bottom-full mb-5' :
-                      (receivingGyro || gaze.targetLabel || !manual) ? 'absolute top-full mt-5' : ''}`}>
+                    <div className="absolute bottom-full mb-[17vh] flex w-full flex-col items-center gap-1.5">
                       {gaze.targetLabel && !task && (
                         <div data-gaze-target="" className="min-w-[128px] border border-signal bg-slatefloor/90 px-2 py-1 text-[11px] font-bold text-signal">
                           {gaze.targetLabel}
@@ -525,23 +424,20 @@ export const VrGamePage: React.FC = () => {
                               <div className="h-full bg-signal" style={{width:(gaze.progress*100)+'%'}} />
                             </div>
                           </div> : next.actionable ? <div className="mt-0.5 text-[10px] text-concrete">
-                            {task.action === 'move' ? 'Walk or gaze at the ring' : task.action === 'rotate' ? 'Look down at the model' :
-                              task.action === 'call' ? 'Look at the call button' : 'Look at button 1'}
-                            {manual && !phone && ' · Trigger'}
+                            {task.action === 'move' ? 'Gaze at the ring' : task.action === 'rotate' ? 'Look down at the model' :
+                              task.action === 'call' ? 'Find CALL' : 'Find the glowing 1'} · Hold 1s
                           </div> : <div className="font-mono text-[10px] text-concrete">
                             {task.score} PTS{task.bumps > 0 ? ' · Contacts '+task.bumps : ''}
                           </div>}
-                          {stickCue && <div data-stick-cue="" className="mt-1 text-[11px] font-bold text-signal">← {stickCue} →</div>}
                         </div>
-                      ) : stereoLabel && (
+                      ) : stereoLabel && !gaze.targetLabel && (
                         <div data-ride-prompt="" className="border border-black bg-slatefloor/90 px-2.5 py-1 font-mono text-[11px] font-bold leading-tight text-signal">
-                          {stereoLabel}
+                          {stereoLabel} · Hold 1s
                         </div>
                       )}
-                      {direct && stickLabel && <span className="bg-black/75 px-2 py-0.5 text-[11px]">{stickLabel}</span>}
-                      {direct && (laptop && laptop.status !== 'linked' || !receivingGyro) &&
+                      {iphone && !receivingGyro &&
                         <span className="bg-black/70 px-2 py-0.5 text-[10px]">
-                          {laptop && laptop.status !== 'linked' ? 'Keyboard disconnected' : !window.isSecureContext ? 'Head tracking needs HTTPS' : gyroEnabled ? 'Waiting for motion' : 'Two-finger tap to enable motion'}
+                          {!window.isSecureContext ? 'Head tracking needs HTTPS' : gyroEnabled ? 'Waiting for motion' : 'Two-finger tap to enable motion'}
                         </span>}
                     </div>
                   )}
@@ -551,7 +447,7 @@ export const VrGamePage: React.FC = () => {
           )}
 
           {/* Tiny Corner Sliders Toggle + Optional One-Tap ENABLE GYRO Pill */}
-          {(!direct || showStereoHud) && <div className="fixed right-2 top-2 z-40 flex flex-wrap items-center justify-end gap-1">
+          {(!iphone || showStereoHud) && <div className="fixed right-2 top-2 z-40 flex flex-wrap items-center justify-end gap-1">
             {window.isSecureContext && !receivingGyro && (
               <button
                 type="button"
@@ -565,12 +461,6 @@ export const VrGamePage: React.FC = () => {
             )}
             {showStereoHud && (
               <>
-                {manual && !direct && (
-                  <button type="button" onClick={() => setRemoteEnabled(false)}
-                    className="sm-btn border border-ink bg-signal px-2 py-1 font-mono text-[10px] font-bold text-ink">
-                    GAZE ONLY
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -614,7 +504,6 @@ export const VrGamePage: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setLaunchedMode(null);
-                    setPhoneInput(new PhoneInput());
                     setGyroEnabled(false);
                     setShowStereoHud(false);
                     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -793,7 +682,7 @@ export const VrGamePage: React.FC = () => {
         </div>
       )}
 
-      {launchedMode && launchedMode !== 'stereo' && <DebriefModal />}
+      {launchedMode === 'touch' && <DebriefModal />}
     </div>
   );
 };

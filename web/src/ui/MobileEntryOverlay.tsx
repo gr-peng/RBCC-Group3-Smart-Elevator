@@ -1,9 +1,6 @@
 import { useNetworkStore } from '../store/useNetworkStore';
 import React, { useEffect, useState } from 'react';
-import type { LinkStatus } from '../vr/controllerLink';
-import { ShineconSetup, type RemoteSetupProps } from './ShineconSetup';
 import { PhoneStart } from './PhoneStart';
-import type { PhoneInput } from '../vr/shinecon';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -22,11 +19,8 @@ import { LIFT_LABEL, PERSONA_EYE, PERSONA_LABEL, PERSONA_ORDER } from './copy';
 export type VrLaunchMode = 'stereo' | 'webxr' | 'touch';
 
 interface MobileEntryOverlayProps {
-  phone?: PhoneInput;
   advanced?: boolean;
   onReturn?: () => void;
-  remote: RemoteSetupProps;
-  laptop: { status: LinkStatus; disconnect: () => void; start: React.MutableRefObject<(() => void) | null> } | null;
   optics: VrOpticsConfig;
   onChangeOptics: (next: Partial<VrOpticsConfig>) => void;
   onLaunch: (mode: VrLaunchMode, gyroGranted: boolean) => void;
@@ -54,9 +48,7 @@ export function goFullscreenSync() {
 }
 
 export const MobileEntryOverlay: React.FC<MobileEntryOverlayProps> = ({
-  phone, advanced, onReturn,
-  remote,
-  laptop,
+  advanced, onReturn,
   optics,
   onChangeOptics,
   onLaunch,
@@ -106,17 +98,14 @@ export const MobileEntryOverlay: React.FC<MobileEntryOverlayProps> = ({
     });
   };
 
-  if (phone && !advanced) {
-    return <PhoneStart phone={phone} laptop={laptop} bindings={remote.bindings} onStart={() => {
-      remote.onChange(true, remote.bindings);
-      launchWithPermissions('stereo');
-    }} />;
+  if (iphone && !advanced) {
+    return <PhoneStart onStart={() => launchWithPermissions('stereo')} />;
   }
 
   return (
     <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-concrete p-4">
       <div className="sm-surface my-auto w-full max-w-md bg-concrete p-5 shadow-[5px_5px_0_#000000]">
-        {phone && <button type="button" className="mb-3 text-sm font-bold underline" onClick={onReturn}>
+        {iphone && <button type="button" className="mb-3 text-sm font-bold underline" onClick={onReturn}>
           Back to start
         </button>}
         {/* Brand Header */}
@@ -155,22 +144,6 @@ export const MobileEntryOverlay: React.FC<MobileEntryOverlayProps> = ({
           </div>
         )}
 
-        {laptop && !phone ? (
-          <div className="mt-3 border border-ink bg-white p-3 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <strong>SC-B03 · Laptop {laptop.status}</strong>
-              <button className="underline" onClick={laptop.disconnect}>Use phone only</button>
-            </div>
-            <p aria-live="polite" className="mt-2 bg-signal/60 p-2 font-bold">
-              {laptop.status === 'busy' ? 'QR in use. Close the other phone tab.'
-                : laptop.status !== 'linked' ? 'Keep the controller tab open on your laptop.'
-                : remote.enabled ? 'Confirm received · Ready for Phone VR'
-                : 'Press the trigger in the laptop control area to test. Until then, VR uses gaze.'}
-            </p>
-          </div>
-        ) : null}
-        {(!laptop || phone) && <ShineconSetup {...remote} />}
-
         {/* Primary Launch Buttons */}
         <div className={iphone?'mt-4 flex flex-col-reverse gap-2.5':'mt-4 space-y-2.5'}>
           <button
@@ -194,7 +167,6 @@ export const MobileEntryOverlay: React.FC<MobileEntryOverlayProps> = ({
           <button
             type="button"
             onClick={() => {
-              if (phone) remote.onChange(true, remote.bindings);
               launchWithPermissions('stereo');
             }}
             className="sm-btn sm-action flex w-full items-center justify-between px-4 py-3.5 text-left text-ink"
@@ -206,7 +178,7 @@ export const MobileEntryOverlay: React.FC<MobileEntryOverlayProps> = ({
                   {iphone?'Enter stereo VR':'ENTER PHONE VR (HEADSET)'}
                 </span>
                 <span className="mt-0.5 block text-[11px] text-ink/75">
-                  {iphone ? 'Turn the phone sideways before putting on your headset' : remote.enabled ? 'SC-B03 · Trigger follows the prompt' : 'Cardboard stereo lenses · 1.2s gaze & auto-loop'}
+                  Follow the arrow and hold your gaze for 1 second
                 </span>
               </span>
             </span>

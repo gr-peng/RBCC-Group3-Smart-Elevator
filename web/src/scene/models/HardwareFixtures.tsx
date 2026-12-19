@@ -65,7 +65,7 @@ interface TactileKeycapProps {
   hovered: boolean;
   glowIntensity?: number;
   vrLabel: string;
-  rideAction?: 'press';
+  rideAction?: 'press' | 'call';
   onTrigger: () => void;
   onHoverChange: (hovered: boolean) => void;
 }
@@ -458,6 +458,7 @@ export const HardwareFixtures: React.FC<HardwareFixturesProps> = React.memo(({
           hovered={hoveredId === 'hall_call'}
           glowIntensity={0.78}
           vrLabel="Call Elevator Down"
+          rideAction="call"
           onTrigger={onPressHallCall}
           onHoverChange={(h) => handleHover('hall_call', h)}
         />
