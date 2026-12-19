@@ -60,25 +60,27 @@ export const VrGamePage: React.FC = () => {
   const [iphone] = useState(() => new URLSearchParams(location.search).get('iphone') === '1');
   const vrGazeActive = launchedMode === 'stereo' || launchedMode === 'webxr';
   const {index: rideIndex, nextIndex, seconds} = useVrRides(vrGazeActive, showStereoHud);
-  // Anchor the ring at spawn, never relative to the moving camera.
-  const [entry] = useState(() => {
+  const run = useGameStore(s => s.runNumber);
+  const [launchRun] = useState(run);
+  // Capture each run's spawn once, including replays with a different lift.
+  const practiceSpot = useMemo<[number, number]>(() => {
     const s = useGameStore.getState();
-    const spot: [number, number] = [s.playerXcm + 100, s.playerYcm + 35];
-    return {run: s.runNumber, spot};
-  });
-  const initialLobby = useGameStore(s => vrGazeActive && s.runNumber === entry.run &&
+    return [s.playerXcm + 100, s.playerYcm + 35];
+  }, [run]);
+  const firstRideLobby = useGameStore(s => vrGazeActive &&
     s.scenario.id === 'vienna_door_hog' && !s.playerInCabin &&
     (s.phase === 'lobby' || s.phase === 'pre_arrival' || s.phase === 'doors_open'));
-  const boarding = iphone && initialLobby;
-  const [practiced, setPracticed] = useState(false);
+  const boarding = iphone && run === launchRun && firstRideLobby;
+  const [practicedRun, setPracticedRun] = useState<number | null>(null);
   const walking = useGameStore(s => !!s.snapTarget);
   const gazeMoveTo = useGameStore(s => s.gazeMoveTo);
-  const practicing = initialLobby && !practiced;
-  const practiceTime = useRef(10000);
+  const practicing = firstRideLobby && practicedRun !== run;
+  const practiceTime = useRef(0);
+  useEffect(() => { practiceTime.current = 10000; }, [run]);
   useEffect(() => {
     if (!practicing) return;
     if (walking) {
-      setPracticed(true);
+      setPracticedRun(run);
       return;
     }
     if (showStereoHud) return;
@@ -88,12 +90,12 @@ export const VrGamePage: React.FC = () => {
       const s = useGameStore.getState();
       if (!document.hidden && !s.paused && !s.restartPending) {
         practiceTime.current -= Math.min(now - last, 250);
-        if (practiceTime.current <= 0) setPracticed(true);
+        if (practiceTime.current <= 0) setPracticedRun(run);
       }
       last = now;
     }, 100);
     return () => window.clearInterval(timer);
-  }, [practicing, walking, showStereoHud]);
+  }, [run, practicing, walking, showStereoHud]);
   const readyToBoard = useGameStore(s => !s.restartPending && !s.paused && !s.snapTarget &&
     (s.phase === 'lobby' || (s.doorOpenProgress > .85 && deriveNextAction(s) === 'glide' &&
       s.guidanceFrame?.lobby_status === 'CLEAR')));
@@ -163,7 +165,7 @@ export const VrGamePage: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [vrGazeActive, muted]);
   const { adminWatching, publishPreview } = usePlayerFleetSync(syncMode, vrGazeActive ? {
-    practiceSpot: practicing ? entry.spot : undefined,
+    practiceSpot: practicing ? practiceSpot : undefined,
     title: showStereoHud ? 'Headset settings' :
       phase === 'debrief' ? 'Ride complete · ' + spaceScore + ' PTS' :
       task?.hit ? 'Model bumped · −5' : task?.label ?? stereoLabel,
@@ -361,7 +363,7 @@ export const VrGamePage: React.FC = () => {
             onPressDoorControl={pressDoorControl}
             onClickSpot={snapPlayerToSpot}
           />
-          {practicing && <PracticeRing spec={getLiftSpec(liftType)} spot={entry.spot} onMove={gazeMoveTo} />}
+          {practicing && <PracticeRing spec={getLiftSpec(liftType)} spot={practiceSpot} onMove={gazeMoveTo} />}
           {task?.delivery && <DeliveryModel task={task} />}
           <CameraRig
             inputEnabled={launchedMode === 'touch'}

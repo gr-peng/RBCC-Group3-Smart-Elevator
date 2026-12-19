@@ -32,7 +32,7 @@ async function run(){
   const rides=['fragile_delivery','step_out_back','s1_no_intervention','trapped_exit',
     'two_way_exchange','mid_ride_wheelchair','elderly_handrail','family_stroller',
     'bulky_luggage_cart','partial_compliance','empty_light','truly_full_wait_next',
-    'skip_full_onboard','skip_empty_lobby','jev_adaptive_75','vienna_door_hog'];
+    'skip_full_onboard','skip_empty_lobby','jev_adaptive_75','vienna_door_hog','vienna_door_hog'];
   const deviceId=pose.deviceId;
   assert.ok(deviceId && deviceId!=='ALL');
   await operator.evaluate(deviceId=>new Promise((resolve,reject)=>{
@@ -44,13 +44,23 @@ async function run(){
     };
   }),deviceId);
   for(const scenarioId of rides) {
+    const previousRun=pose.runNumber;
     await operator.evaluate(({deviceId,scenarioId})=>{
       window.testOperator.send(JSON.stringify({type:'admin_command',commandId:'qa-'+Date.now(),
         targetDeviceId:deviceId,sentAt:Date.now(),
         action:{kind:'force_scenario',scenarioId,liftType:'standard',persona:'commuter',startFloor:10}}));
     },{deviceId,scenarioId});
-    for(let i=0;i<100 && pose.scenarioId!==scenarioId;i++)await phone.waitForTimeout(120);
+    for(let i=0;i<100 && pose.runNumber===previousRun;i++)await phone.waitForTimeout(120);
+    assert.ok(pose.runNumber>previousRun,'operator started another run of '+scenarioId);
     assert.equal(pose.scenarioId,scenarioId);
+    if(scenarioId==='vienna_door_hog'){
+      // A previously expired tutorial must get a fresh timer, even on a same-ride replay.
+      await phone.waitForTimeout(1200);
+      assert.deepEqual(pose.vr?.practiceSpot,[pose.playerXcm+100,pose.playerYcm+35]);
+      assert.equal(await phone.getByText(/Look down to your right/).count(),2);
+    } else {
+      assert.equal(pose.vr?.practiceSpot,undefined);
+    }
     console.log('Operator selected',scenarioId);
   }
   assert.deepEqual(errors,[]);
