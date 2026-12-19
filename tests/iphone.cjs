@@ -78,6 +78,13 @@ async function main(){
       await phone.keyboard.press('c');
       await settings();
       await phone.getByRole('button',{name:'RECENTER',exact:true}).waitFor({timeout:6000});
+      const sound = phone.getByRole('button',{name:/^SFX (ON|OFF)$/});
+      const before = await sound.getAttribute('aria-pressed');
+      await sound.click();
+      assert.notEqual(await sound.getAttribute('aria-pressed'),before);
+      await sound.click();
+      assert.equal(await sound.getAttribute('aria-pressed'),before);
+      console.log('PASS elevator sound toggle alongside VR controls');
       const wider = phone.getByRole('button',{name:'FOV +',exact:true});
       const narrower = phone.getByRole('button',{name:'FOV −',exact:true});
       await phone.getByText('116°',{exact:true}).waitFor({timeout:4000});
