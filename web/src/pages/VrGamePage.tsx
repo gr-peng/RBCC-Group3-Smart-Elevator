@@ -9,6 +9,8 @@ import { getScenarioDefinition } from '../engine/scenarioGenerator';
 import { soundEngine } from '../engine/soundEngine';
 import { useElevatorAudio } from '../engine/useElevatorAudio';
 import { ElevatorWorld } from '../scene/ElevatorWorld';
+import { PracticeRing } from '../scene/FloorProjection';
+import { getLiftSpec } from '../engine/liftSpecs';
 import { DeliveryModel, taskSpot } from '../scene/DeliveryModel';
 import { CameraRig } from '../scene/CameraRig';
 import {
@@ -58,25 +60,56 @@ export const VrGamePage: React.FC = () => {
   const [iphone] = useState(() => new URLSearchParams(location.search).get('iphone') === '1');
   const vrGazeActive = launchedMode === 'stereo' || launchedMode === 'webxr';
   const {index: rideIndex, nextIndex, seconds} = useVrRides(vrGazeActive, showStereoHud);
-  // Preserve the guided entry on the first iPhone ride only.
-  const [entryRun] = useState(() => useGameStore.getState().runNumber);
-  const boarding = useGameStore(s => iphone && vrGazeActive && s.runNumber === entryRun &&
+  // Anchor the ring at spawn, never relative to the moving camera.
+  const [entry] = useState(() => {
+    const s = useGameStore.getState();
+    const spot: [number, number] = [s.playerXcm + 100, s.playerYcm + 35];
+    return {run: s.runNumber, spot};
+  });
+  const initialLobby = useGameStore(s => vrGazeActive && s.runNumber === entry.run &&
     s.scenario.id === 'vienna_door_hog' && !s.playerInCabin &&
     (s.phase === 'lobby' || s.phase === 'pre_arrival' || s.phase === 'doors_open'));
-  const readyToBoard = useGameStore(s => !s.restartPending && !s.paused &&
+  const boarding = iphone && initialLobby;
+  const [practiced, setPracticed] = useState(false);
+  const walking = useGameStore(s => !!s.snapTarget);
+  const gazeMoveTo = useGameStore(s => s.gazeMoveTo);
+  const practicing = initialLobby && !practiced;
+  const practiceTime = useRef(10000);
+  useEffect(() => {
+    if (!practicing) return;
+    if (walking) {
+      setPracticed(true);
+      return;
+    }
+    if (showStereoHud) return;
+    let last = performance.now();
+    const timer = window.setInterval(() => {
+      const now = performance.now();
+      const s = useGameStore.getState();
+      if (!document.hidden && !s.paused && !s.restartPending) {
+        practiceTime.current -= Math.min(now - last, 250);
+        if (practiceTime.current <= 0) setPracticed(true);
+      }
+      last = now;
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [practicing, walking, showStereoHud]);
+  const readyToBoard = useGameStore(s => !s.restartPending && !s.paused && !s.snapTarget &&
     (s.phase === 'lobby' || (s.doorOpenProgress > .85 && deriveNextAction(s) === 'glide' &&
       s.guidanceFrame?.lobby_status === 'CLEAR')));
   useEffect(() => {
     if (!boarding || !readyToBoard || showStereoHud) return;
     const s = useGameStore.getState();
     if (s.phase === 'lobby') s.callLift();
-    else if (!s.snapTarget && !s.playerInCabin) s.snapPlayerToSpot();
-  }, [boarding, readyToBoard, showStereoHud]);
-  const pauseGaze = () => boarding || showStereoHud || (launchedMode === 'stereo' && !receivingGyro);
+    else if (!practicing && !s.snapTarget && !s.playerInCabin) s.snapPlayerToSpot();
+  }, [boarding, readyToBoard, showStereoHud, practicing]);
+  const pauseGaze = () => (boarding && !practicing) || showStereoHud || (launchedMode === 'stereo' && !receivingGyro);
   const next = useNextAction(vrGazeActive ? 'gaze' : 'touch');
   const task = useGameStore(s => s.task);
-  const stereoLabel = !boarding && next.actionable && next.kind !== 'restart' ? next.title : null;
-  const buttonHint = next.kind === 'call' ? 'CALL below the icons' :
+  const stereoLabel = practicing ? 'Look down to your right' :
+    !boarding && next.actionable && next.kind !== 'restart' ? next.title : null;
+  const buttonHint = practicing ? 'Gaze at the floor ring to move' :
+    next.kind === 'call' ? 'CALL below the icons' :
     next.kind === 'press' ? '1 on the side panel' : null;
   const xrStore = useMemo(() => createXRStore(), []);
   useElevatorAudio();
@@ -130,10 +163,11 @@ export const VrGamePage: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [vrGazeActive, muted]);
   const { adminWatching, publishPreview } = usePlayerFleetSync(syncMode, vrGazeActive ? {
+    practiceSpot: practicing ? entry.spot : undefined,
     title: showStereoHud ? 'Headset settings' :
       phase === 'debrief' ? 'Ride complete · ' + spaceScore + ' PTS' :
       task?.hit ? 'Model bumped · −5' : task?.label ?? stereoLabel,
-    detail: phase === 'debrief' ?
+    detail: practicing ? 'Gaze at the floor ring for 1s to move' : phase === 'debrief' ?
       'Next in ' + seconds + 's · ' + rides[nextIndex].shortName : stereoLabel ? 'Follow the arrow · Hold gaze for 1s' : '',
     gaze: gaze.targetLabel, progress: gaze.progress, fov: optics.vrFov,
     audio: muted ? 'muted' : audioRunning ? 'running' : 'waiting',
@@ -327,6 +361,7 @@ export const VrGamePage: React.FC = () => {
             onPressDoorControl={pressDoorControl}
             onClickSpot={snapPlayerToSpot}
           />
+          {practicing && <PracticeRing spec={getLiftSpec(liftType)} spot={entry.spot} onMove={gazeMoveTo} />}
           {task?.delivery && <DeliveryModel task={task} />}
           <CameraRig
             inputEnabled={launchedMode === 'touch'}
@@ -344,6 +379,7 @@ export const VrGamePage: React.FC = () => {
           />
           <GazeReticle
             enabled={vrGazeActive}
+            practicing={practicing}
             isBlocked={pauseGaze}
             dwellSeconds={1}
             onGazeStateChange={setGaze}

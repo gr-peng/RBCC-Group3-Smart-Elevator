@@ -91,6 +91,7 @@ export interface DeviceTelemetry {
   einkSubtitle?: string;
   task?: import('../engine/interactiveRide').TaskView | null;
   vr?: {
+    practiceSpot?: [number, number];
     title: string | null;
     detail?: string | null;
     gaze: string | null;

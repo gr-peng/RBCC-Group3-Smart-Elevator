@@ -6,6 +6,7 @@ import { getLiftSpec } from '../engine/liftSpecs';
 import { cmToThree } from '../types/contract';
 import type { CameraMode, DeviceTelemetry } from '../types/fleet';
 import { ElevatorWorld } from './ElevatorWorld';
+import { PracticeRing } from './FloorProjection';
 import { DeliveryModel, taskSpot } from './DeliveryModel';
 
 interface SpectatorCameraSyncProps {
@@ -109,6 +110,7 @@ export function SpectatorWorld({ telemetry, viewMode }: SpectatorCameraSyncProps
       einkPassByMode={telemetry.scenarioId === 'truly_full_wait_next'}
       forceShowPlayerAvatar={viewMode !== 'first_person'}
     />
+    {telemetry.vr?.practiceSpot && <PracticeRing spec={getLiftSpec(telemetry.liftType)} spot={telemetry.vr.practiceSpot} />}
     {telemetry.task?.delivery && <DeliveryModel task={telemetry.task} viewer={telemetry} />}
     <SpectatorCameraSync telemetry={telemetry} viewMode={viewMode} />
   </>;

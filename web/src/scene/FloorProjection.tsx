@@ -98,6 +98,36 @@ const SPOT_HALO_FRAGMENT = /* glsl */ `
   }
 `;
 
+/** A world-fixed lobby target shared by the headset and its spectator view. */
+export function PracticeRing({ spec, spot, onMove }: {
+  spec: LiftClassSpec;
+  spot: [number, number];
+  onMove?: (x: number, y: number) => void;
+}) {
+  const uniforms = useMemo(() => ({
+    uTime: {value: 0},
+    uColor: {value: new THREE.Color('#ffdd32')},
+  }), []);
+  useFrame(({clock}) => { uniforms.uTime.value = clock.elapsedTime; });
+  const [x,,z] = cmToThree(...spot, spec);
+  return (
+    <group position={[x, .016, z]} rotation={[-Math.PI / 2, 0, 0]}
+      userData={onMove ? {vrInteract: {
+        rideAction: 'practice', label: 'Move Here', onTrigger: () => onMove(...spot),
+      }} : {}}>
+      <mesh>
+        <circleGeometry args={[.36, 64]} />
+        <meshBasicMaterial color="#161616" transparent opacity={.76} depthWrite={false} />
+      </mesh>
+      <mesh position={[0,0,.002]} renderOrder={1}>
+        <planeGeometry args={[.7,.7]} />
+        <shaderMaterial vertexShader={SHARED_VERTEX} fragmentShader={SPOT_HALO_FRAGMENT}
+          uniforms={uniforms} transparent depthWrite={false} />
+      </mesh>
+    </group>
+  );
+}
+
 /** Animated flowing GLSL chevron ribbon gliding smoothly from_xy -> to_xy along +vUv.y */
 const CHEVRON_FRAGMENT = /* glsl */ `
   uniform float uTime;

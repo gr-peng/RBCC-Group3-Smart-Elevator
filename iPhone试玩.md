@@ -28,7 +28,7 @@ Hold the dot on a clear floor spot for one second to move there. Look away befor
 
 Each ride advances after a 3-second results screen. Ride 16 returns to ride 1. To change rides manually, select the device and push a scenario from the operator dashboard.
 
-On the first launch of **Make room**, the lift is called and you board automatically. Look at the highlighted **1**, then the new ring at floor 8 to clear space for the wheelchair.
+On the first launch of **Make room**, the lift is called automatically. Look down to your right and hold your gaze on the yellow floor ring for one second to practice moving. The ring disappears after you move or after 10 seconds. You board automatically when the lift is ready. Look at the highlighted **1**, then the new ring at floor 8 to clear space for the wheelchair.
 
 **02 · Step Out, Step Back** — Join seven passengers and select 1. At F8, step out into the lobby and move to the ring beside the door. Wait for both riders to exit, then get back in. At F5, take the back corner the second rider left so the stroller can board.
 

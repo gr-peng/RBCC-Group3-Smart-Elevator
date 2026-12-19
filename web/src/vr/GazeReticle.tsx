@@ -12,6 +12,7 @@ export interface GazeState {
 
 interface GazeReticleProps {
   enabled: boolean;
+  practicing?: boolean;
   isBlocked?: () => boolean;
   dwellSeconds?: number;
   onGazeStateChange?: (state: GazeState) => void;
@@ -117,7 +118,7 @@ function makeGuide() {
 }
 
 export const GazeReticle: React.FC<GazeReticleProps> = ({
-  enabled, isBlocked, dwellSeconds = 1, onGazeStateChange,
+  enabled, practicing, isBlocked, dwellSeconds = 1, onGazeStateChange,
 }) => {
   const { camera, scene } = useThree();
   const guide = useMemo(makeGuide, []);
@@ -188,11 +189,11 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
     if (!enabled) return;
     const gs = useGameStore.getState();
     const kind = deriveNextAction(gs);
-    const action = gs.task?.action === 'rotate' ? 'rotate' :
+    const action = practicing ? 'practice' : gs.task?.action === 'rotate' ? 'rotate' :
       kind === 'glide' || (kind === 'shift' && gs.task) ? 'move' : kind;
     const blocked = document.hidden || gs.paused || gs.restartPending ||
       gs.phase === 'debrief' || !!gs.snapTarget || gs.task?.moving || isBlocked?.() || dt > .4;
-    const step = [gs.runNumber, gs.scenario.id, gs.phase, gs.task?.index, action, gs.liftType].join('/');
+    const step = [gs.runNumber, gs.scenario.id, practicing ? 'intro' : gs.phase, gs.task?.index, action, gs.liftType].join('/');
     const mat = reticleMesh.material;
     reticleMesh.visible = !blocked;
     guide.group.visible = false;
@@ -218,7 +219,7 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
     // Give the current objective priority over any floor behind it.
     let best: THREE.Object3D | null = null;
     let alignment = -2;
-    if (!blocked && ['call','move','press','shift','rotate'].includes(action)) {
+    if (!blocked && ['practice','call','move','press','shift','rotate'].includes(action)) {
       if (!targets.current.length || targets.current.some(t => !t.parent || t.userData?.vrInteract?.rideAction !== action)) {
         targets.current.length = 0;
         scene.traverseVisible(node => {
@@ -241,10 +242,10 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
         }
       }
     }
-    const radius = action === 'move' ? 10 : action === 'rotate' ? 16 : 6;
+    const radius = action === 'move' || practicing ? 10 : action === 'rotate' ? 16 : 6;
     let locked = best && alignment >= Math.cos(THREE.MathUtils.degToRad(radius + (best === currentTargetRef.current ? 2 : 0)));
     if (best) {
-      const button = action === 'call' || action === 'press';
+      const button = action === 'call' || action === 'press' || action === 'practice';
       const {group, halo, arrow, buttonArrow} = guide;
       group.visible = true;
       halo.visible = alignment > .45;
@@ -297,7 +298,7 @@ export const GazeReticle: React.FC<GazeReticleProps> = ({
         const spec = getLiftSpec(gs.liftType);
         const [x,y] = threeToCm(hit.point.x, hit.point.z, spec);
         const cabin = hit.object.userData.vrWalkableFloor === 'cabin';
-        const open = gs.phase === 'doors_open' && gs.doorOpenProgress > .75 &&
+        const open = !practicing && gs.phase === 'doors_open' && gs.doorOpenProgress > .75 &&
           gs.guidanceFrame?.lobby_status !== 'FULL';
         const reachable = cabin
           ? (gs.playerInCabin || open) && x >= 0 && x <= spec.width_cm && y >= 0 && y <= spec.depth_cm

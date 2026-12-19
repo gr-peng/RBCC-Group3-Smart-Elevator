@@ -50,6 +50,18 @@ async function run(){
   }
   await wait(600);
   const cue=async text=>phone.getByText(text).first().waitFor({timeout:40000});
+  await until(()=>pose.vr?.practiceSpot,'intro ring');
+  const spot=pose.vr.practiceSpot;
+  assert.deepEqual(spot,[pose.playerXcm+100,pose.playerYcm+35]);
+  assert.equal(await phone.getByText(/Look down to your right/).count(),2);
+  await phone.screenshot({path:dir+'/intro-start.png'});
+  await aim(...spot);
+  await cue(/^Move Here$/);
+  await phone.screenshot({path:dir+'/intro-ring.png'});
+  await until(()=>Math.hypot(pose.playerXcm-spot[0],pose.playerYcm-spot[1])<2,'walk to intro ring');
+  assert.ok(!pose.vr?.practiceSpot);
+  await turn(0,90);
+  console.log('PASS first lobby practice ring, one-second gaze walk and dismissal');
   await cue(/Look at button 1/);
   await until(()=>pose.playerInCabin,'boarding');
   assert.equal(sent.filter(x=>x.event==='hall_request').length,1);
@@ -94,6 +106,7 @@ async function run(){
   assert.ok(elapsed>2400 && elapsed<7000,'unexpected transition '+elapsed);
   console.log('Debrief duration',elapsed);
   await phone.locator('[data-step="-1"][data-ready="yes"]').first().waitFor({timeout:30000});
+  assert.equal(await phone.getByText(/Look down to your right/).count(),0);
   assert.deepEqual(errors,[]);
   console.log('PASS automatic next ride after a gaze shift');
 }
