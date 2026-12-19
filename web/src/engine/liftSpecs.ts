@@ -117,3 +117,9 @@ export const LIFT_CLASS_LIST: LiftClassSpec[] = [
 export function getLiftSpec(id: LiftClassId): LiftClassSpec {
   return LIFT_SPECS[id] ?? DEFAULT_LIFT_SPEC;
 }
+
+/** The doorway is at y=0 in cabin coordinates. Three.js forward is (-sin yaw, cos yaw) in this plane. */
+export function doorFacingYaw(spec: LiftClassSpec, xCm: number, yCm: number): number {
+  const doorCenter = (spec.door_x_min_cm + spec.door_x_max_cm) / 2;
+  return yCm === 0 && xCm === doorCenter ? 0 : Math.atan2(xCm - doorCenter, -yCm);
+}

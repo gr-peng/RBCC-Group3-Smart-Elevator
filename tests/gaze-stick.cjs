@@ -25,13 +25,14 @@ async function run(){
   const press=k=>phone.keyboard.press(k);
   const flick=async k=>{await press(k);await press('c')};
   const wait=ms=>phone.waitForTimeout(ms);
+  let facing=0;
   const turn=(yaw,tilt)=>phone.evaluate(([yaw,tilt])=>{
     // Simulate a phone rotated into the headset, including its screen rotation.
     const angle=screen.orientation?.angle ?? window.orientation ?? 0;
     const side=angle===90 ? 1 : angle===270 || angle===-90 ? -1 : 0;
     const rotation=side ? {alpha:yaw+side*90,beta:0,gamma:-side*tilt} : {alpha:yaw,beta:tilt,gamma:0};
     window.dispatchEvent(Object.assign(new Event('deviceorientation'),rotation));
-  },[yaw,tilt]);
+  },[yaw+facing,tilt]);
   const until=async (condition,desc)=>{
     for(let i=0;i<100;i++){
       if(pose && condition())return;
@@ -87,8 +88,16 @@ async function run(){
   console.log('PASS looking away cancels. Holding the stick for ride selection suspends gaze');
   await press('c');
   await flick('a');
+  // Deliberately face away during the countdown and keep the device still
+  // across the same-scenario restart. No new sensor event should be needed.
+  await turn(66,90);
+  await until(()=>Math.abs(pose.playerYawRad-66*Math.PI/180)<0.02,'turn before replay');
   await phone.locator('[data-ride-choice]').first().waitFor({state:'hidden',timeout:10000});
   await until(()=>pose.phase==='lobby'&&pose.playerXcm===105,'ride 1 restart');
+  await wait(520);
+  assert.ok(Math.abs(pose.playerYawRad)<0.02,'replay did not re-center the compass');
+  facing=66;
+  console.log('PASS same ride restart faces the lift without a new motion event');
   await turn(0,90);
   await wait(1100);
   await hall();
@@ -117,6 +126,19 @@ async function run(){
   assert.equal(sent.filter(x=>x.pressed_floor===1).length,1);
   assert.deepEqual(errors,[]);
   console.log('PASS live cabin gaze move and floor 1 by',process.env.GAZE_FLOOR_KEY?'gaze':'stick');
+  if(process.env.CHECK_NEXT_RIDE){
+    await turn(-75,90);
+    await phone.getByText('Flick left or right · Step to new ring').first().waitFor({timeout:30000});
+    await flick('a');
+    await phone.locator('[data-ride-end]').first().waitFor({timeout:50000});
+    assert.ok(Math.abs(pose.playerYawRad+75*Math.PI/180)<0.02,'heading changed during normal travel');
+    await phone.getByText('Flick left or right · Call lift').first().waitFor({timeout:30000});
+    await until(()=>pose.phase==='lobby'&&Math.abs(pose.playerYawRad)<0.02,'automatic next ride heading');
+    facing-=75;
+    await turn(30,90);
+    await until(()=>Math.abs(pose.playerYawRad-Math.PI/6)<0.02,'head tracking after auto-advance');
+    console.log('PASS automatic next ride centers the doors and keeps head tracking');
+  }
 }
 run().catch(async e=>{
   console.error(e.message,pose && [pose.phase,pose.playerXcm,pose.playerYcm,pose.playerYawRad,pose.playerPitchRad]);

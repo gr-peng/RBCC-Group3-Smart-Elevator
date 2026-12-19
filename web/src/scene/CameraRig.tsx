@@ -50,6 +50,7 @@ export const CameraRig: React.FC<CameraRigProps> = ({
   const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const prevCameraModeRef = useRef<string>('');
   const prevLiftTypeRef = useRef<string>('');
+  const cameraRun = useRef<number>();
 
   // Keyboard & mouse drag listeners for effortless desktop play (no intrusive pointer-lock trap!)
   useEffect(() => {
@@ -199,7 +200,12 @@ export const CameraRig: React.FC<CameraRigProps> = ({
       const [px, , pz] = cmToThree(sNow.playerXcm, sNow.playerYcm, spec);
       const eyeH = ARCHETYPE_SPECS[personaToArchetype(sNow.playerPersona)].eye_height_m;
       CAM_POS_TMP.set(px, eyeH, pz);
-      camera.position.lerp(CAM_POS_TMP, Math.min(1, dt * 16));
+      if (cameraRun.current !== sNow.runNumber) {
+        cameraRun.current = sNow.runNumber;
+        camera.position.copy(CAM_POS_TMP);
+      } else {
+        camera.position.lerp(CAM_POS_TMP, Math.min(1, dt * 16));
+      }
 
       if (!gyroEnabled && !sNow.gyroActive) {
         EULER_TMP.set(sNow.playerPitchRad, sNow.playerYawRad, 0, 'YXZ');

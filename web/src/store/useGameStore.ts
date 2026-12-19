@@ -1,6 +1,6 @@
 import { useVision } from '../services/backend/notebook';
 import { create } from 'zustand';
-import { getLiftSpec, type LiftClassId } from '../engine/liftSpecs';
+import { doorFacingYaw, getLiftSpec, type LiftClassId } from '../engine/liftSpecs';
 import {
   ARCHETYPE_SPECS,
   personaToArchetype,
@@ -1926,7 +1926,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         playerInCabin: startsInCabin,
         playerXcm: spawnPos.x_cm,
         playerYcm: spawnPos.y_cm,
-        playerYawRad: startsInCabin ? Math.PI : 0,
+        playerYawRad: doorFacingYaw(spec, spawnPos.x_cm, spawnPos.y_cm),
         playerPitchRad: -0.04,
         snapTarget: null,
         snapQueue: [],

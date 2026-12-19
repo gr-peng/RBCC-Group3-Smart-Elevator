@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { doorFacingYaw, getLiftSpec } from '../engine/liftSpecs';
 import { useGameStore } from '../store/useGameStore';
 
 export interface VrOpticsConfig {
@@ -222,16 +223,23 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
   const deviceQuatRef = useRef(new THREE.Quaternion());
   const yawOffsetRef = useRef(new THREE.Quaternion());
   const gotGyroRef = useRef(false);
-  const firstGyroRef = useRef(true);
+  const calibratedRun = useRef<number>();
   const lastRecenterNonceRef = useRef(recenterNonce);
   const poseSyncAccumRef = useRef(0);
 
   const recenterNow = () => {
     if (!gotGyroRef.current) return;
     FWD_TMP.set(0, 0, -1).applyQuaternion(deviceQuatRef.current);
-    const yaw = Math.atan2(FWD_TMP.x, FWD_TMP.z);
-    // Align straight toward -Z (facing the elevator doors from lobby)
-    yawOffsetRef.current.setFromAxisAngle(Y_AXIS, Math.PI - yaw);
+    // A phone lying flat has no stable horizontal heading. Retry once upright.
+    if (Math.hypot(FWD_TMP.x, FWD_TMP.z) < 0.02) {
+      calibratedRun.current = undefined;
+      return;
+    }
+    const s = useGameStore.getState();
+    const target = doorFacingYaw(getLiftSpec(s.liftType), s.playerXcm, s.playerYcm);
+    const heading = Math.atan2(-FWD_TMP.x, -FWD_TMP.z);
+    yawOffsetRef.current.setFromAxisAngle(Y_AXIS, target - heading);
+    calibratedRun.current = s.runNumber;
   };
 
   // Trigger recenter whenever user taps Recenter button
@@ -246,7 +254,7 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
   useEffect(() => {
     if (!gyroActive) {
       gotGyroRef.current = false;
-      firstGyroRef.current = true;
+      calibratedRun.current = undefined;
       useGameStore.getState().setGyroActive(false);
       onGyroStateChange?.(false);
       return;
@@ -282,10 +290,6 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
         gotGyroRef.current = true;
         useGameStore.getState().setGyroActive(true);
         onGyroStateChange?.(true);
-      }
-      if (firstGyroRef.current) {
-        firstGyroRef.current = false;
-        recenterNow();
       }
     };
 
@@ -406,6 +410,9 @@ export const CardboardStereoRig: React.FC<CardboardStereoRigProps> = ({
   useFrame((_, dt) => {
     // 1. Apply recentered gyroscope quaternion when live sensor data is arriving
     if (gyroActive && gotGyroRef.current) {
+      // A replay can reuse the same scenario and the same sensor sample.
+      // Calibrate once per new spawn, before walking, gaze and stereo rendering.
+      if (calibratedRun.current !== useGameStore.getState().runNumber) recenterNow();
       camera.quaternion.multiplyQuaternions(yawOffsetRef.current, deviceQuatRef.current);
 
       // Sync exact head yaw & pitch back into game store at ~10 Hz for `/admin` spectator
